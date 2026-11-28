@@ -7,6 +7,156 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-11-27: every internal resolution from 1x to 9x, in a drop-down (branch `feature/graphics`)
+
+The Vulkan renderer took only 1x/2x/4x/8x and rounded anything else down to a power of two, so a
+1080p screen had to choose between 4x (960 lines, short of the screen) and 8x (1920, twice the
+work). Nothing in the backend needed a power of two — every use of the scale is a multiply — so
+the clamp now accepts any integer up to 16 (`VKR_MAX_SCALE`) and as large as the device's largest
+image allows, and the menu offers 1x to 9x with the picture each one gives for a 320x240 game and
+the display it suits (3x 720p, 5x 1080p, 6x 1440p, 9x 4K). The entry that fills the current window
+is marked "this window". The choice is a drop-down made of the menu's own buttons, so it opens and
+picks with the keyboard or the pad as well as the mouse (an ImGui combo answers only the mouse).
+
+**Checked** on Windows (RTX 4060), Ace Combat 2 hangar savestate: 3x and 6x start with VRAM at
+3072x1536 and 6144x3072 and render clean edges, same as 2x/4x/8x; the drop-down opened by mouse,
+moved with the arrow keys from 8x to 3x, Enter switched the renderer live and the picture redrew at
+3x once the game resumed. `make` with no warning from project sources. **Not checked:** the pad on
+the drop-down, the validation layer at a non-power-of-two scale, scales above 9 (`ZS1_SCALE` only),
+Linux.
+
+Seen in the same comparison: with aspect "Fill" the picture is stretched to the window's shape
+(a setting, not changed).
+
+#### Added: a dither choice (Video & HUD > Dither)
+The PS1's 4x4 dither is drawn in PS1 pixels, so at a high internal resolution it showed as a coarse
+grid of S x S blocks on every gradient (the hangar floor at 8x, measured from screenshots). New
+host setting, saved as `dither=` in `zs1_video.txt`, through one backend call `set_dither_style`
+sent every frame like the scanout filter: **Auto** (default: the console's pattern at 1x, none above
+it), **Console** (PS1 pixels, the old behaviour at every scale), **Fine** (the pattern in image
+pixels), **Off** (no dither and no 15-bit cut, "true colour"). OpenGL is 1x, so only Off changes
+anything there. Default at 1x is unchanged, so the GL/Vulkan parity dump is unaffected.
+**Checked:** builds without warnings, `make test`. **Not checked:** each style on screen (written
+just before the session ended), the pad on the new row.
+
+### 2026-11-26: internal resolution on Vulkan, and settings everywhere (branch `feature/graphics`)
+
+**Checked** on Windows (RTX 4060): Ace Combat 2 at 4x and 8x, 16:9 fullscreen at 2560x1440, 50 fps
+with the GPU at 21-37%; the Vulkan validation layer reports nothing at 1x, 4x or 8x; four renderer
+switches starting from 8x carried VRAM across; the start screen's Settings page by keyboard
+(scrolls to the focused control); `make` with no warning, `make test` 11 of 11; every source
+compiles on Linux (WSL). **Not checked:** other games at a high resolution, the pad on the Settings
+page, running on Linux.
+
+#### Added
+- Internal resolution 1x/2x/4x/8x on Vulkan (`GfxDeviceRequest.internal_scale`, `ZS1_SCALE`):
+  scaled VRAM and scanout, uploads blitted up and readbacks blitted down through a native image,
+  so the CPU side, savestates and the renderer switch are unchanged. Lines one PS1 pixel wide
+  (`wideLines`).
+- The whole Video & HUD page is also the start screen's Settings page; the quick menu pane scrolls
+  to the control the keyboard or pad moves to. The renderer, the internal resolution and the
+  overlay switches are now saved in `zs1_video.txt`, and the next start uses them.
+
+#### Fixed
+- Vulkan: ImGui's buffers, pipeline, sampler and descriptor sets were destroyed while the last
+  frame still used them, at every shutdown and renderer switch (validation errors).
+- Vulkan: `shaderDemoteToHelperInvocation` was not enabled, so the fragment shader's `discard`
+  was invalid SPIR-V on every device.
+- Vulkan: the descriptor pool had no room for the sampler and sampled-image sets ImGui allocates.
+- Start screen: Enter on a BIOS also started the disc the focus moved to in the same frame.
+
+### 2026-11-26: picture settings (branch `feature/graphics`)
+
+First step of the graphics work (output, then internal resolution on Vulkan, then widescreen). How
+the finished picture sits in the window is now a choice, on both renderers: aspect 4:3 (the
+default, unchanged), Fill or 16:9; integer scale; nearest or bilinear filtering. Host presentation
+only: the emulated frame, its size and its timing do not change. **Checked** on Windows with the PAL
+BIOS: 16:9 with bilinear on OpenGL, 4:3 with integer scale on Vulkan, by screenshot; `make` with no
+warning from this project's sources; `make test`, 11 of 11; on Linux (WSL) every source compiles
+with no warning. **Not checked:** running it on Linux, a renderer switch with bilinear on, HiDPI with integer scale, the debug workspace's Display mode.
+
+#### Added
+- Video & HUD > Picture in the quick menu; the choice is kept in `zs1_video.txt`.
+- `set_scanout_filter` in the backend vtable (`renderer_set_scanout_filter`): GL changes the scanout
+  texture's filter on its GPU thread; Vulkan keeps a second ImGui descriptor for the scanout through
+  a linear sampler.
+
+#### Documentation
+- `CLAUDE.md`: the NVIDIA overlay note (its "problem with NVIDIA software" notice after a run is not
+  an emulator crash as far as could be seen).
+
+### 2026-11-26: the start screen (branch `windows-support`)
+
+Started without a BIOS on the command line — a double-click, on Windows the usual way — the binary
+used to look for a fixed `roms/bios.bin`, fail and close before the error could be read. It now
+opens a start screen in the interface's own style: BIOS images on the left, discs on the right,
+read from `roms/` and `games/`, plus the system file dialog and F5 to read the folders again.
+**Checked** on Windows (OpenGL): the screen lists the PAL BIOS with its region and Ace Combat 2 from
+`games/`, once (a first build listed it twice: found beside the working directory and beside the
+executable, which are the same folder; entries are now matched on name and size); the maintainer
+started Ace Combat 2 from it by hand and played 4108 fields (82 s emulated) before quitting from the
+quick menu, and the choice came back as "last played" on the next start; the maintainer then completed
+a whole mission of it with the keyboard; `make` with no warning from
+this project's sources; `make test`, 11 of 11; on Linux (WSL, gcc 13.3) every source compiles with
+no warning and the 11 tests pass. **Not checked:** the pad driving the screen, the file dialog,
+Vulkan, running it on Linux.
+
+#### Added
+- `run_start_screen()` in `main.c` and the screen in `debug_ui.cpp` (`debug_ui_launcher_*` in
+  `debug_ui.h`). It runs before the machine is built, so it needs no reset; with a BIOS on the
+  command line it does not run and the startup order is unchanged.
+- `bios_region_of()` (`bios.c`): the banner scan of `bios_detect_region()` without the fallback,
+  for listing images that are not loaded.
+- `zs1_launcher.txt` keeps the last BIOS and disc.
+
+#### Changed
+- `parse_args()` no longer falls back to `roms/bios.bin`; no BIOS argument means the start screen.
+
+### 2026-11-26: Windows support (branch `windows-support`)
+
+The emulator builds and runs on Windows 11 with MSYS2 UCRT64, on OpenGL and on Vulkan. Linux behaviour
+is unchanged: every difference is behind `#ifdef _WIN32` or in the new platform layer, whose Linux
+side is the POSIX call it replaces. **Checked on Windows:** `make` with no warning from this
+project's sources; `make test`, 11 of 11; both renderers start and run the machine (NVIDIA RTX 4060);
+one savestate slot written twice through a `\` path and loaded back; the PAL BIOS boots (kernel banner in the log, audio device open at 44100 Hz; picture and sound not
+confirmed by eye and ear).
+**Checked on Linux** (WSL Ubuntu 24.04, gcc 13.3): every project source compiles with no warning and
+the 11 unit tests pass, with SDL3 and Vulkan headers taken from MSYS2. **Not checked:** linking or
+running on Linux (no SDL3 in that WSL), a game on Windows, a memory card saved over an existing
+card, a DS4 on Windows, `make hwtest` on either side, a crash handler firing on Windows.
+
+#### Added
+- `include/platform.h`, `src/utils/platform.c`: `zs_mkdir`, `zs_rmdir`, `zs_rename_replace`,
+  `zs_setenv`/`zs_unsetenv`, `zs_localtime`, `zs_last_sep`.
+- `src/core/host_info.c`: a Windows implementation of the Host HW figures (registry, `RtlGetVersion`,
+  memory status, per-thread CPU from a Toolhelp snapshot with SDL's thread names).
+- `tests/platform_test.c`: rename over an existing file, directory creation, environment, both path
+  separators.
+- Makefile: Windows target detected from the compiler; `.exe`; `-mwindows` dropped (console binary,
+  `WINDOWS_GUI=1` keeps it); static GLEW and runtimes; `SDL3.dll` copied beside the binary.
+
+#### Fixed
+- **Saves after the first failed on Windows**: memory cards, savestates and thumbnails are renamed
+  over the previous file, and Windows' `rename()` refuses an existing destination.
+  `zs_rename_replace()` keeps the atomic replace on both systems.
+- Paths with `\`: the CUE's directory and the `.sbi` search (`cdrom_disc.c`), the savestate
+  directory and thumbnail name (`savestate.c`), the save toast's file name (`debug_ui.cpp`).
+- The Vulkan backend was switched off whenever `vulkan.h` was not at `/usr/include`; the header is
+  now found by asking the compiler.
+- Log format strings: `%zu` for two `size_t` (`renderer_gl.c`), `%lld` for an `int64_t`
+  (`gte_ops.c`); `long` is 32 bits on Windows. `log.h` checks formats as `gnu_printf` on MinGW UCRT.
+- `debug_ui.cpp`: an explicit bound in `draw_pinned_watches()`, for a false positive gcc raises once
+  C and C++ share one LTO unit.
+- Tests: `mdec_test`, `spu_test` and `disc_load_test` no longer need POSIX-only calls.
+
+#### Changed
+- `ZS1_GPU` logs that it has no effect on Windows and does nothing there.
+
+#### Documentation
+- `CLAUDE.md`: "Windows support" section (build, how the port is put together, what was verified,
+  traps), the platform-layer convention, and the rule that every change updates the documentation.
+- `README.md`: a Windows build section; the unit test count.
+
 ### 2026-11-26: the "Ambient" interface (branch `ccr-9859217a-86y6jq`)
 
 A new look and a few new behaviours, from the design study in the review of the same day. The

@@ -678,7 +678,7 @@ bool glr_init(GlRenderer* renderer) {
                  VERTEX_BUFFER_LEN * sizeof(RendererPosition), // Total buffer size in bytes
                  NULL,                         // Initial data (none)
                  GL_DYNAMIC_DRAW);             // Usage hint
-    LOG_RENDERER_DEBUG("[RENDERER] Position VBO allocated %lu bytes.", VERTEX_BUFFER_LEN * sizeof(RendererPosition));
+    LOG_RENDERER_DEBUG("[RENDERER] Position VBO allocated %zu bytes.", VERTEX_BUFFER_LEN * sizeof(RendererPosition));
     check_gl_error("After position VBO glBufferData");
 
     // --- Link Position VBO to Shader Attribute ---
@@ -708,7 +708,7 @@ bool glr_init(GlRenderer* renderer) {
 
     // Allocate storage
     glBufferData(GL_ARRAY_BUFFER, VERTEX_BUFFER_LEN * sizeof(RendererColor), NULL, GL_DYNAMIC_DRAW);
-    LOG_RENDERER_DEBUG("[RENDERER] Color VBO allocated %lu bytes.", VERTEX_BUFFER_LEN * sizeof(RendererColor));
+    LOG_RENDERER_DEBUG("[RENDERER] Color VBO allocated %zu bytes.", VERTEX_BUFFER_LEN * sizeof(RendererColor));
     check_gl_error("After color VBO glBufferData");
 
     // --- Link Color VBO to Shader Attribute ---
@@ -990,6 +990,7 @@ bool glr_init(GlRenderer* renderer) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glBindTexture(GL_TEXTURE_2D, 0);
+        renderer->scanout_linear_applied = false;   /* a new texture starts NEAREST */
 
         glGenFramebuffers(1, &renderer->scanout_fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, renderer->scanout_fbo);
@@ -1499,7 +1500,8 @@ static void glr_draw_gl(GlRenderer* renderer, const GpuBatch* b, GlrReplay* ctx)
                     b->tex_window[0], b->tex_window[1], b->tex_window[2], b->tex_window[3]);
         memcpy(ctx->tex_window, b->tex_window, sizeof(ctx->tex_window));
     }
-    const int dither = b->dither_enabled ? 1 : 0, set_mask = b->set_mask_enabled ? 1 : 0;
+    const int dither = (b->dither_enabled && renderer->dither_style != GFX_DITHER_OFF) ? 1 : 0;
+    const int set_mask = b->set_mask_enabled ? 1 : 0;
     const int mask_test = b->mask_test_enabled ? 1 : 0, use_tex = b->texture_enabled ? 1 : 0;
     const int raw = b->raw_texture_enabled ? 1 : 0;
     if (renderer->uniform_dither_loc >= 0 && (!ctx->uni_valid || ctx->dither != dither))
@@ -2392,6 +2394,17 @@ static int gpu_thread_main(void* userdata) {
                 glUseProgram(0);
                 glBindTexture(GL_TEXTURE_2D, 0);
             }
+            /* The presentation filter: a texture parameter, so it changes here,
+             * on the thread that owns the context, and only when asked. */
+            const bool want_linear = renderer->scanout_linear;
+            if (want_linear != renderer->scanout_linear_applied) {
+                const GLint f = want_linear ? GL_LINEAR : GL_NEAREST;
+                glBindTexture(GL_TEXTURE_2D, renderer->scanout_texture);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                renderer->scanout_linear_applied = want_linear;
+            }
         }
 
         /* VRAM viewer: decode the whole unified VRAM for the debug window. Runs
@@ -2857,6 +2870,12 @@ static GfxTexHandle vt_get_display_texture(GfxImpl impl) {
 static GfxTexHandle vt_get_scanout_texture(GfxImpl impl) {
     return (GfxTexHandle)glr_get_scanout_texture(R(impl));
 }
+static void vt_set_scanout_filter(GfxImpl impl, bool linear) {
+    R(impl)->scanout_linear = linear;
+}
+static void vt_set_dither_style(GfxImpl impl, int style) {
+    R(impl)->dither_style = style;
+}
 static GfxTexHandle vt_get_vram_viewer_texture(GfxImpl impl) {
     return (GfxTexHandle)glr_get_vram_viewer_texture(R(impl));
 }
@@ -2900,5 +2919,7 @@ const GfxBackend gfx_backend_gl33 = {
     .get_pool_stats         = vt_get_pool_stats,
     .get_display_texture    = vt_get_display_texture,
     .get_scanout_texture    = vt_get_scanout_texture,
+    .set_scanout_filter     = vt_set_scanout_filter,
+    .set_dither_style       = vt_set_dither_style,
     .get_vram_viewer_texture= vt_get_vram_viewer_texture,
 };
