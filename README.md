@@ -156,7 +156,7 @@ the button swap: [docs/RENDERERS_AND_CONTROLLERS.md](docs/RENDERERS_AND_CONTROLL
 
 OpenGL 3.3 is the default. `ZS1_GFX=vulkan` starts on Vulkan; **Esc → Video** switches live and
 lists the GPUs each backend offers. How the switch carries VRAM, drawing state and the ImGui
-context, and the platform limits (OpenGL needs X11 here, Vulkan on an Intel iGPU needs Wayland):
+context, and the platform limits (Vulkan on an Intel iGPU needs Wayland; OpenGL on an EGL context, with no X11, starts since 2026-12-09 but is only checked on SDL's offscreen driver):
 [docs/RENDERERS_AND_CONTROLLERS.md](docs/RENDERERS_AND_CONTROLLERS.md). On a hybrid-graphics laptop
 check the `GL driver in use` line in `logs/System.log` before judging a rendering difference.
 

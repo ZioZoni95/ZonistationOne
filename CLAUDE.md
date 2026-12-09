@@ -537,10 +537,13 @@ If no document needs to change, say so and why.
   - **Shaders are files now.** `src/gpu/shaders/*.{vert,frag}` compiled to SPIR-V by
     `glslangValidator` at build time; the Makefile degrades to GL-only with a message if either
     `libvulkan-dev` or `glslang-tools` is absent.
-  - **The GL backend needs X11 on this box.** Under `SDL_VIDEODRIVER=wayland`, `glewInit()` returns
-    "Unknown error" and the backend refuses to start — which is also what a hot switch *to* GL hits
-    on a Wayland session, where it rolls back to Vulkan. Vulkan on the Intel iGPU is the reverse and
-    needs Wayland; see the memory note.
+  - **The GL backend used to need X11 on this box** (fixed 2026-12-09). On an EGL context a GLX
+    build of GLEW loads the GL half, then returns `GLEW_ERROR_NO_GLX_DISPLAY` (4) because there is
+    no X display — "Unknown error" in the log. `main.c` accepts exactly that code when GL 3.3 is
+    present. Checked on `SDL_VIDEODRIVER=offscreen` only; the Wayland and KMSDRM cases are expected
+    to behave the same and are **not verified**. Vulkan on the Intel iGPU is the reverse and needs
+    Wayland; see the memory note. To build and test on a box without a packaged SDL3, install it to
+    a prefix and pass `PKG_CONFIG_PATH` for `make` and `CPATH=<prefix>/include` for `make test`.
 - **The renderer switches while the machine runs** (`switch_gfx_backend()` in `main.c`, 2026-08-25).
   SDL fixes `SDL_WINDOW_OPENGL`/`SDL_WINDOW_VULKAN` at window creation, so the window is destroyed
   and rebuilt — which makes three things the switch has to carry, and each was a real failure before

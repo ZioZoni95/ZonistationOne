@@ -221,6 +221,18 @@ static bool create_gfx_window(SdlCtx* out, GfxBackendType backend) {
     }
     glewExperimental = GL_TRUE;
     GLenum err = glewInit();
+#ifdef GLEW_ERROR_NO_GLX_DISPLAY
+    /* A GLX build of GLEW does its GL half first and then looks for an X
+     * display. On an EGL context (SDL's KMSDRM, offscreen or Wayland driver, so
+     * any session without X11) that second half finds none and reports
+     * NO_GLX_DISPLAY, although every core entry point is already loaded. That
+     * one code is accepted, and only when OpenGL 3.3 really came up; any other
+     * error, or the same one without 3.3, still ends the start-up. */
+    if (err == GLEW_ERROR_NO_GLX_DISPLAY && GLEW_VERSION_3_3) {
+        LOG_SYSTEM_INFO("[SYSTEM] GLEW: no GLX display (EGL context), core GL 3.3 entry points loaded");
+        err = GLEW_OK;
+    }
+#endif
     if (err != GLEW_OK) {
         LOG_SYSTEM_ERROR("[SYSTEM] GLEW init: %s", glewGetErrorString(err));
         SDL_GL_DestroyContext(out->ctx);

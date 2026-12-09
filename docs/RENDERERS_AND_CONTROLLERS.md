@@ -38,9 +38,13 @@ library is resolved at the first `dlopen` of libGL, so its two PRIME choices are
 
 Two platform limits worth knowing before reporting a bug:
 
-- **The OpenGL backend needs X11 here.** Under `SDL_VIDEODRIVER=wayland` GLEW fails to initialise
-  ("Unknown error") and the backend refuses to come up — including as the target of a hot switch,
-  which then rolls back to Vulkan and says so.
+- **The OpenGL backend used to need X11.** Under an EGL context GLEW failed to initialise
+  ("Unknown error") and the backend refused to come up — including as the target of a hot switch,
+  which then rolled back to Vulkan. Cause found 2026-12-09: a GLX build of GLEW loads the GL half
+  and then looks for an X display, finds none and returns `GLEW_ERROR_NO_GLX_DISPLAY` (4) with
+  every core entry point already loaded. `main.c` now accepts exactly that code when GL 3.3 is
+  present. Checked on SDL's `offscreen` driver (EGL), with llvmpipe; **not** checked on a real
+  Wayland session or on KMSDRM, which is where it matters.
 - **Vulkan on an Intel iGPU needs Wayland**, for the opposite reason: with the X screen owned by
   the NVIDIA driver in dGPU mode, `vkCreateSwapchainKHR` returns `VK_ERROR_INITIALIZATION_FAILED`
   even though the surface reports itself supported.

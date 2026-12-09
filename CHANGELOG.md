@@ -7,6 +7,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-09: OpenGL starts without X11 (EGL contexts)
+
+`ZS1_GFX=gl` ended the start-up with `GLEW init: Unknown error` on any context that is not GLX
+(SDL's KMSDRM, offscreen and Wayland drivers). The error code is `GLEW_ERROR_NO_GLX_DISPLAY`: GLEW's
+GL half had loaded, and only its X half found no display. `create_window_and_context()` in `main.c`
+now accepts that one code when `GLEW_VERSION_3_3` is set; every other error still stops the start.
+First step towards running the emulator as the only program of a console-style image (no X, no
+desktop) — the idea is discussed, not built.
+
+**Checked** (Linux container, SDL3 3.2.24 built from source, PAL BIOS, Mesa llvmpipe): before the
+change `SDL_VIDEODRIVER=offscreen ZS1_GFX=gl` exits 1; after it the BIOS boots, the Sony logo (field
+400) and the main menu (field 600) render, the log says which path was taken; `make test` 11 of 11.
+Vulkan on the same driver was already working. **Not checked:** a real Wayland session, KMSDRM
+(the container has no `/dev/dri`), a physical GPU, audio, a pad, Windows (the new code is behind
+`#ifdef GLEW_ERROR_NO_GLX_DISPLAY`, which a Windows GLEW does not define, so it compiles out).
+
 ### 2026-11-27: every internal resolution from 1x to 9x, in a drop-down (branch `feature/graphics`)
 
 The Vulkan renderer took only 1x/2x/4x/8x and rounded anything else down to a power of two, so a
