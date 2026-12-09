@@ -33,6 +33,7 @@ default digital, as on hardware), `ZS1_UI=gameplay|debug` (which shell the windo
 gameplay), `ZS1_UI_SCALE=<f>` (overrides the display-derived interface scale),
 `ZS1_SBI=<path>` (the LibCrypt patch file for the mounted disc, overriding the automatic search),
 `ZS1_GFX=gl|vulkan` (which renderer starts; also changeable at runtime from Esc -> Video),
+`ZS1_SESSION=1` (exit status 10 when a machine ran and was quit; the start screen's Quit stays 0; read by `os/zsos-session`, see `os/README.md`),
 `ZS1_VK_VALIDATE=1` (Vulkan validation layer), `ZS1_GFX_SWITCH_TEST=<n>` (flip the renderer every
 n fields — the leak check for the switch path).
 
@@ -319,6 +320,7 @@ src/spu/
   spu_dma.c                    — SPU DMA transfers
   spu_irq.c                    — SPU IRQ logic
 
+os/                            — ZoniStation OS (idea, first piece): zsos-session supervisor + its test; no image yet
 src/utils/
   log.c                        — 16-category / 6-level logger
   rxi_log.c                    — rxi log backend

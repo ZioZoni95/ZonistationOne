@@ -181,6 +181,7 @@ The ones to know first; `CLAUDE.md` lists them all with their history.
 | `ZS1_FRAME_PROFILE=1` | Where each frame's time goes, plus cycles per emulated instruction (`CPI=`) |
 | `ZS1_GFX=gl\|vulkan`, `ZS1_GPU=nvidia\|intel`, `ZS1_VSYNC=0\|1\|-1` | Renderer, GPU choice on a hybrid machine (OpenGL, Linux only), swap interval or present mode |
 | `ZS1_UI=gameplay\|debug`, `ZS1_UI_SCALE=<f>` | Which shell opens, interface scale |
+| `ZS1_SESSION=1` | Exit status 10 after a game was quit (0 stays the start screen's Quit), for the console-style supervisor in [os/](os/README.md) |
 | `ZS1_PAD_MODE=digital\|analog\|stick`, `ZS1_PAD_SWAP_XO=1` | Boot pad mode, swap × and ○ |
 | `ZS1_SBI=<path>` | LibCrypt patch file for the mounted disc |
 | `ZS1_AUDIO_DUMP=<path>` | Record what is handed to the sound device (raw 16-bit stereo) |

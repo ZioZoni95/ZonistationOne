@@ -745,6 +745,9 @@ static bool run_start_screen(SdlCtx* sdl, Interconnect* inter, GfxBackendType* b
 }
 
 // --- Main ---
+/* Exit status of a run that played and was quit, when ZS1_SESSION=1 (see the end of main). */
+#define ZS1_EXIT_BACK_TO_START 10
+
 int main(int argc, char* argv[]) {
     EmuArgs args;
     if (!parse_args(argc, argv, &args)) return 1;
@@ -1346,5 +1349,15 @@ int main(int argc, char* argv[]) {
     cdrom_eject_disc(&inter.cdrom);
     shutdown_sdl(&sdl);
     LOG_SYSTEM_INFO("[SYSTEM] Shutdown complete");
+    /* ZS1_SESSION=1: a supervisor (os/zsos-session) is running the emulator in a
+     * loop and tells "back to the start screen" from "power off" by the exit
+     * status. A machine that ran and was quit gives 10; the start screen's own
+     * Quit (above) stays 0. Without the variable nothing changes: 0. There is no
+     * system_reset() yet, so a new process is how the next game gets a fresh
+     * machine. */
+    {
+        const char* sess = getenv("ZS1_SESSION");
+        if (sess && sess[0] == '1') return ZS1_EXIT_BACK_TO_START;
+    }
     return 0;
 }

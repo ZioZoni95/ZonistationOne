@@ -7,6 +7,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-09: `os/` — the first piece of a console-style "ZoniStation OS", and `ZS1_SESSION`
+
+Discussed, not an image: a Linux system whose only program is the emulator. `os/zsos-session` is a
+POSIX `sh` supervisor that runs the emulator in a loop and decides what to do from its exit status;
+`os/README.md` has the design, the limits and the order of the next steps. `ZS1_SESSION=1` makes
+`main.c` exit with **10** after a machine ran and was quit (the start screen's Quit stays 0);
+without it nothing changes. Back-to-start is a new process because `system_reset()` does not exist.
+
+**Checked:** `sh os/test_session.sh` 16 of 16 with a fake emulator; the real emulator under Xvfb and
+a PAL BIOS, quick menu Quit then "Quit now" gave status 10 and a restart, the start screen's quit
+gave 0 and ran the power-off command; `make` no warning from project sources. **Not checked:** KMSDRM
+(no `/dev/dri` here), any image, audio device, pad, real hardware. SIGTERM on a running machine still
+exits 1 (the existing trace-dump handler); only the quick menu path gives 10.
+
 ### 2026-12-09: OpenGL starts without X11 (EGL contexts)
 
 `ZS1_GFX=gl` ended the start-up with `GLEW init: Unknown error` on any context that is not GLX

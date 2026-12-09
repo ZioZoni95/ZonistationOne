@@ -1,0 +1,74 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# zsos-session: the one program a ZoniStation OS console image runs after boot.
+# It starts the emulator, and starts it again for as long as the player wants
+# another game. See os/README.md.
+#
+# Exit status of the emulator, with ZS1_SESSION=1 (src/main.c):
+#    0   the start screen's Quit            -> power off
+#   10   a machine ran and was quit         -> back to the start screen
+#   other                                   -> a crash or a refused start
+#
+# Environment:
+#   ZS1_BIN               emulator binary (default: ../ZoniStation_One next to this
+#                         script, else /opt/zonistation/ZoniStation_One)
+#   ZSOS_POWEROFF_CMD     run on "power off"; empty (default) just ends the script,
+#                         which is what a development run wants. The image sets it.
+#   ZSOS_LOG              file for the session's own lines (default: stderr only)
+#   ZSOS_CRASH_LIMIT      crashes within ZSOS_CRASH_WINDOW seconds that stop the
+#                         loop (default 3 in 60), so a broken install cannot spin
+#   ZSOS_VIDEO            SDL_VIDEODRIVER to use when the session has no display
+#                         server of its own (default: kmsdrm)
+#   ZSOS_RESTART_DELAY    seconds between runs (default 1)
+
+here=$(cd "$(dirname "$0")" && pwd)
+bin=${ZS1_BIN:-}
+if [ -z "$bin" ]; then
+    if   [ -x "$here/../ZoniStation_One" ];            then bin="$here/../ZoniStation_One"
+    elif [ -x /opt/zonistation/ZoniStation_One ];      then bin=/opt/zonistation/ZoniStation_One
+    else echo "zsos-session: no emulator binary (set ZS1_BIN)" >&2; exit 2
+    fi
+fi
+limit=${ZSOS_CRASH_LIMIT:-3}
+window=${ZSOS_CRASH_WINDOW:-60}
+delay=${ZSOS_RESTART_DELAY:-1}
+
+say() {
+    printf '%s zsos-session: %s\n' "$(date +%T)" "$*" >&2
+    [ -n "${ZSOS_LOG:-}" ] && printf '%s %s\n' "$(date +%T)" "$*" >> "$ZSOS_LOG"
+    return 0
+}
+
+# On a console with no X or Wayland the window is made by SDL's KMS/DRM driver.
+if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${SDL_VIDEODRIVER:-}" ]; then
+    SDL_VIDEODRIVER=${ZSOS_VIDEO:-kmsdrm}; export SDL_VIDEODRIVER
+fi
+ZS1_SESSION=1; export ZS1_SESSION
+: "${ZS1_UI:=gameplay}"; export ZS1_UI
+
+crash_times=""
+while :; do
+    say "starting $bin"
+    "$bin" "$@"
+    rc=$?
+    case $rc in
+        0)  say "start screen quit: power off"
+            if [ -n "${ZSOS_POWEROFF_CMD:-}" ]; then exec sh -c "$ZSOS_POWEROFF_CMD"; fi
+            exit 0 ;;
+        10) say "game quit: back to the start screen" ;;
+        *)  now=$(date +%s)
+            # keep only the crashes still inside the window, then add this one
+            kept=""; n=0
+            for t in $crash_times; do
+                if [ $((now - t)) -lt "$window" ]; then kept="$kept $t"; n=$((n + 1)); fi
+            done
+            crash_times="$kept $now"; n=$((n + 1))
+            say "emulator ended with status $rc ($n in the last ${window}s)"
+            if [ "$n" -ge "$limit" ]; then
+                say "too many crashes, giving up"
+                exit 1
+            fi ;;
+    esac
+    sleep "$delay"
+done
