@@ -96,6 +96,7 @@ compiled from the same SDL tree as `libSDL3.so`; the two must match.
     presses nothing;
   - a new press gives a short **vibration** (`View.performHapticFeedback`, the system's own setting
     applies).
+  - in an analog mode the **left stick sits where the D-pad was** (the D-pad returns in digital); the right stick is between it and the face buttons.
   - the **Analog** key (top row, between Menu and Pad) cycles the pad's mode as F12 does and shows it:
     Digital, Analog (red), Stick (green). In an analog mode the pad also lays out **two sticks** and
     **L3/R3**: a finger that lands on a stick keeps it, the ring is full travel, the centre is a small dead

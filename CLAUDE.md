@@ -211,6 +211,7 @@ keep it from leaking into the desktop builds:
   stub in `include/android_ui.h` return `touch = true` and a safe area, give `SDL_CreateWindow` a
   phone-shaped size, build, and run under Xvfb with `ZS1_UI_SCALE` and `ZS1_UI_TOUR` (OpenGL). Never
   commit that copy's changes.
+- The debug workspace on a phone (`g_touch`) has its modes in a **navigation rail** (`draw_mode_rail()`), not the pill row; the pad's left stick replaces the D-pad in the analog modes.
 - Haptics is a JNI call to the static `ZoniStationActivity.hapticTick()` (`performHapticFeedback`
   on the UI thread); the safe area is read with `SDL_GetWindowSafeArea()` on the window events, and
   `touch_pad_set_safe_area()` relays it to the pad layout.

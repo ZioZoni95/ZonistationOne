@@ -7,6 +7,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-14 (branch feature/refactor-debug-ui-android): the left stick on the D-pad's spot, a navigation rail for the workspace
+
+- **Touch pad:** in the analog modes the **left stick takes the D-pad's place** (same size, same reach) and the
+  D-pad is not laid out until the pad is digital again (one tap of the Analog key); the right stick sits between it
+  and the diamond (never bigger than the left one), L3/R3 stay in the Select/Start row. Upright, the right stick is a
+  row above the diamond. `tests/touch_pad_test.c` 653 checks: 18 controls in analog mode, no D-pad there, the left
+  stick on the former D-pad's spot, a finger there pushes the stick and presses no direction. Not decided yet: a
+  floating "touch the right half of the screen to turn the camera" mode, kept for a later step.
+- **Workspace on a phone:** the row of nine mode pills across the top (about 48 dp of a 411 dp screen) is replaced by a
+  Material **navigation rail** down the left edge (icon and name, the selected mode on a tinted pill, drag to scroll),
+  so the panel gets the whole height. Desktop unchanged (`draw_mode_bar()` still runs there). Checked in the desktop
+  touch simulation; not on the phone. Next steps in this branch: panels as simple cards, fewer tabs.
+
 ### 2026-12-14: on-screen analog sticks, the Analog key, and the launcher icon
 
 Asked after the phone test: the touch controls had no digital/analog switch and no analog sticks.

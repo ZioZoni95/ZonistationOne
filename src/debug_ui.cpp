@@ -398,6 +398,7 @@ static void micro_label(const char* text) {
  * is a card and has no tab: NoTabBar also takes away the small dock-menu triangle
  * that AutoHideTabBar leaves in the corner. The log windows do not use this; they
  * share a node and keep their tabs. */
+static ImGuiID     g_touch_btn_id = 0;        /* a button a drag may start on and turn into a scroll */
 static const char* g_touch_focus = nullptr;   /* the panel whose tab a phone layout rebuild selects */
 static int         g_touch_focus_n = 0;       /* for this many frames: the tab bar does not exist on the first */
 static bool ws_begin(const char* name, bool* open = nullptr, ImGuiWindowFlags flags = 0) {
@@ -2385,6 +2386,45 @@ static void draw_mode_bar(void) {
         else if (hov)
             ImGui::SetTooltip("%s   %s", g_modes[i].name, g_modes[i].key);
         x += widths[i] + gap;
+    }
+    ImGui::EndChild();
+}
+
+
+/* The phone's mode switch: Material's navigation rail down the left edge, one
+ * icon and its name per mode, the selected one on a pill. It replaces the row of
+ * pills across the top (48 dp of a 411 dp screen) and scrolls by dragging when the
+ * nine do not fit. Same g_mode / g_layout_dirty as the bar. */
+static float mode_rail_width(void) { return 76.0f * g_ui_scale; }
+
+static void draw_mode_rail(float h) {
+    const float s = g_ui_scale, w = mode_rail_width();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetColorU32(zs_mix(ZS_GROUND, ZS_PANEL2, 0.55f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 16.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 4.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+    ImGui::BeginChild("##ModeRail", ImVec2(w, h), false, ImGuiWindowFlags_NoScrollbar);
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* ui = g_font_ui ? g_font_ui : ImGui::GetFont();
+    const float fs = ui->LegacySize * 0.78f, item_h = 48.0f * s, pill_w = 48.0f * s, pill_h = 26.0f * s;
+    for (int i = 0; i < MODE_COUNT; i++) {
+        const bool on = (g_mode == i);
+        const ImVec2 a = ImGui::GetCursorScreenPos();
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("##rail", ImVec2(w, item_h)) && g_mode != i) { g_mode = i; g_layout_dirty = true; }
+        if (ImGui::IsItemActivated()) g_touch_btn_id = ImGui::GetItemID();
+        ImGui::PopID();
+        const float cx = a.x + w * 0.5f, top = a.y + 3.0f * s;
+        if (on)
+            dl->AddRectFilled(ImVec2(cx - pill_w * 0.5f, top), ImVec2(cx + pill_w * 0.5f, top + pill_h),
+                              ImGui::GetColorU32(zs_mix(ZS_PANEL, g_modes[i].symbol_col, 0.28f)), pill_h * 0.5f);
+        draw_mode_icon(dl, i, ImVec2(cx, top + pill_h * 0.5f), 7.0f * s,
+                       ImGui::GetColorU32(on ? g_modes[i].symbol_col : ZS_MUTED), 1.7f);
+        const ImVec2 ts = ui->CalcTextSizeA(fs, FLT_MAX, 0.0f, g_modes[i].name);
+        dl->AddText(ui, fs, ImVec2(cx - ts.x * 0.5f, top + pill_h + 1.0f * s),
+                    ImGui::GetColorU32(on ? ZS_TEXT : ZS_MUTED), g_modes[i].name);
     }
     ImGui::EndChild();
 }
@@ -4564,7 +4604,6 @@ static bool gp_show_focus(void) { return !g_touch || g_nav_seen; }
 
 /* The shell's own button a finger went down on (gp_btn, the menu's rows): a
  * drag that starts there scrolls instead of pressing it. */
-static ImGuiID g_touch_btn_id = 0;
 
 /* Drag to scroll, with a fling, as an Android list does. ImGui scrolls with a
  * wheel or a scrollbar; on a touch screen the content itself is dragged. A drag
@@ -6949,17 +6988,25 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
     draw_machine_bar(cpu, inter);
 
     ImGuiID dockspace_id = ImGui::GetID("MainDockSpace");
-    draw_mode_bar();
+    if (!g_touch) draw_mode_bar();
 
     const float log_strip_h = (g_touch ? 34.0f : 40.0f) * g_ui_scale;
     /* The strip and the item spacing above and below the dockspace come out of its
      * height, or the host window overflows by a few pixels and grows a scrollbar. */
     const float dock_margin = 14.0f * g_ui_scale;
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + dock_margin);
+    const float dock_h = ImGui::GetContentRegionAvail().y - log_strip_h - ImGui::GetStyle().ItemSpacing.y * 2.0f;
+    if (g_touch) {
+        /* A phone: the modes are a rail down the left edge, the panel fills the rest. */
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + dock_margin);
+        draw_mode_rail(dock_h);
+        ImGui::SameLine();
+    } else {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + dock_margin);
+    }
     ImGui::DockSpace(dockspace_id,
-                     ImVec2(ImGui::GetContentRegionAvail().x - dock_margin,
-                            ImGui::GetContentRegionAvail().y - log_strip_h - ImGui::GetStyle().ItemSpacing.y * 2.0f),
+                     ImVec2(ImGui::GetContentRegionAvail().x - dock_margin, dock_h),
                      ImGuiDockNodeFlags_AutoHideTabBar);   /* a lone panel is a card, not a tab */
+
     rebuild_layout(dockspace_id);
 
 
