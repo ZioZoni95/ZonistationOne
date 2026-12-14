@@ -8,7 +8,8 @@ PS1 emulator written in C. SDL3, with an OpenGL 3.3 (GLEW) and a Vulkan 1.3 back
 swapped while a game runs. Early development. Runs on Linux and, since 2026-11-26, on Windows (see
 "Windows support" below; on Windows the binary is `ZoniStation_One.exe` and the one-test command is
 `make tests/bin/vram_test.exe`). An Android app is in progress since 2026-12-14 (branch
-`feature/android-support`, "Android support" below, `docs/ANDROID.md`): written, not yet built.
+`feature/android-support`, "Android support" below, `docs/ANDROID.md`): the debug APK builds
+(NDK r27c); not yet run on a phone.
 
 ```bash
 make                    # build

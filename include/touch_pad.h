@@ -12,6 +12,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* A PlayStation pad drawn on a touch screen: the layout, the multi-touch hit
  * test and the button word, with no SDL, no ImGui and no Android in it. The
  * Android module feeds it finger positions and draws what touch_pad_layout()
@@ -146,5 +150,9 @@ int touch_pad_layout(const TouchControl** out);
 
 /* Fingers down right now (for the debug panel). */
 int touch_pad_finger_count(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* TOUCH_PAD_H */

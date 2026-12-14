@@ -17,7 +17,9 @@
 #include "android_ui.h"
 #include "android_host.h"
 #include "touch_pad.h"
+extern "C" {   /* a C header without its own guard, as in debug_ui.cpp */
 #include "host_info.h"
+}
 
 #include <SDL3/SDL.h>
 #include <float.h>

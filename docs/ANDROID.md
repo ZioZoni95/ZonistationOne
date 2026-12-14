@@ -19,8 +19,10 @@ module and compiles only into the app.
   build with the profile forced to touch and a Pixel-like safe area, under Xvfb, at a landscape
   (1212x540) and a portrait (540x1212) phone shape — start screen, quick menu pages, workspace. The
   desktop start screen was photographed afterwards and is unchanged.
-- **Not checked yet**: the Android build itself (the Android SDK and NDK were not installed when this
-  was written), the APK on a phone, performance, the touch pad by hand, a pad over Bluetooth, the
+- **Built** (2026-12-14): `./gradlew -Pzs1.sdl3.dir=<SDL 3.2.24> assembleDebug` gives a 5.3 MB
+  arm64 debug APK with NDK r27c. NDK r27's `<android/thermal.h>` does not compile as C, so
+  `android_host.c` declares the three thermal calls itself.
+- **Not checked yet**: the APK on a phone, performance, the touch pad by hand, a pad over Bluetooth, the
   file picker import, the background/foreground cycle.
 
 ## Layout

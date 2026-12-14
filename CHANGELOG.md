@@ -7,6 +7,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-14: first Android build — the debug APK links
+
+`./gradlew assembleDebug` produces `app-debug.apk` (5.3 MB: `libmain.so` and `libSDL3.so` for
+arm64-v8a, the bundled fonts). The toolchain was SDK platform 35, build-tools 35.0.0, NDK 27.2.12479018
+(r27c) and CMake 3.22.1, with SDL 3.2.24 from `-Pzs1.sdl3.dir`. The first build failed on three
+defects, fixed here:
+
+- `<android/thermal.h>` in NDK r27 does not compile as C, because it names its enum and struct
+  without their tags. `android_host.c` now declares the three `AThermal_*` calls it uses itself.
+- `include/touch_pad.h` had no `extern "C"`, so `android_ui.cpp` linked against C++ names.
+- `host_info.h` is now included inside `extern "C"` in `android_ui.cpp`, as `debug_ui.cpp` does.
+
+Checked: the APK builds, with no error and no warning in the native build. The desktop `make` adds no
+new warning, and `make test` passes 18 of 18.
+
+Not checked: installing and running the APK on a phone (nothing here can run arm64), and anything at
+run time.
+
 ### 2026-12-14: Android — the touch pad as phone emulators have it, and the Pixel interface
 
 **Touch pad** (`src/android/touch_pad.c`, `include/touch_pad.h`), modelled on what phone emulators

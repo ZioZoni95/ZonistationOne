@@ -18,7 +18,13 @@
 #include "log.h"
 
 #include <android/log.h>
-#include <android/thermal.h>
+/* <android/thermal.h> in NDK r27 does not compile as C (it names its enum and
+ * struct without their tags), so the three calls used here are declared from
+ * the NDK's own documented signatures (libandroid, API 30/30/31). */
+typedef struct AThermalManager AThermalManager;
+AThermalManager* AThermal_acquireManager(void);
+int AThermal_getCurrentThermalStatus(AThermalManager* manager);
+float AThermal_getThermalHeadroom(AThermalManager* manager, int forecastSeconds);
 #include <sys/system_properties.h>
 #include <jni.h>
 
