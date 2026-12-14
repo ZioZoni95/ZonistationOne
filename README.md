@@ -105,7 +105,7 @@ and `.../games`, reachable over USB), or are picked with "Browse..." and copied 
 variables are read from `zs1_env.txt` in the same folder; the log also goes to logcat, tag
 `ZoniStation`. The interface follows the Pixel's Material look on the phone (the **Pixel** theme,
 pill buttons, no hover, drag to scroll, kept out of the camera cutout and the gesture bar). The touch
-pad keeps a thumb on the D-pad while it drifts, presses two face buttons from a touch between them,
+pad has an Analog key (digital / analog / stick, like F12) and, in the analog modes, two on-screen sticks with L3/R3; it keeps a thumb on the D-pad while it drifts, presses two face buttons from a touch between them,
 hides itself when a physical pad is used and vibrates on a press; its size, opacity, vibration and
 auto-hide are on the quick menu's Controllers page and saved in `zs1_touch.txt`. Everything else is
 in [docs/ANDROID.md](docs/ANDROID.md).

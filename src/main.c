@@ -1152,8 +1152,11 @@ int main(int argc, char* argv[]) {
         sio_set_button_state(&inter.sio,
                              debug_ui_filter_pad(android_host_filter_pad(controller_update(&gamepad))));
         // Feed the sticks (raw -32768..32767) into the SIO analog bytes.
-        sio_set_analog_state(&inter.sio, gamepad.left_x, gamepad.left_y,
-                             gamepad.right_x, gamepad.right_y);
+        {
+            int16_t lx = gamepad.left_x, ly = gamepad.left_y, rx = gamepad.right_x, ry = gamepad.right_y;
+            android_host_filter_analog(&lx, &ly, &rx, &ry);   /* the on-screen sticks, Android only */
+            sio_set_analog_state(&inter.sio, lx, ly, rx, ry);
+        }
         // Rumble: M1/M2 levels captured from 42h reads → DS4 motors.
         uint8_t rumble_m1, rumble_m2;
         sio_get_rumble(&inter.sio, &rumble_m1, &rumble_m2);

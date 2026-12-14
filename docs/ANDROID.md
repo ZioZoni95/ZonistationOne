@@ -96,6 +96,11 @@ compiled from the same SDL tree as `libSDL3.so`; the two must match.
     presses nothing;
   - a new press gives a short **vibration** (`View.performHapticFeedback`, the system's own setting
     applies).
+  - the **Analog** key (top row, between Menu and Pad) cycles the pad's mode as F12 does and shows it:
+    Digital, Analog (red), Stick (green). In an analog mode the pad also lays out **two sticks** and
+    **L3/R3**: a finger that lands on a stick keeps it, the ring is full travel, the centre is a small dead
+    zone. Digital mode has none of them. The stick values are laid over a physical controller's
+    (`android_host_filter_analog()`), so both can be used.
   Size (0.6x-1.4x), opacity, vibration and auto-hide are in the quick menu, **Controllers** page, and
   also **Swap Cross / Circle** for the touch pad, and the same settings are the **Touch** tab of the
   workspace's Controller window; saved to `zs1_touch.txt` in the app folder (`scale=`, `opacity=`,
@@ -161,7 +166,7 @@ theme, and every branch below is skipped — the desktop is drawn exactly as bef
   driver (late 2025; Google shipped a newer driver with Android 16 QPR3). If the phone cannot hold
   the field rate, an OpenGL ES backend is the next decision — to be taken on measurements
   (`ZS1_FRAME_PROFILE=1`, the thermal line), not before.
-- No analog stick on the touch pad: digital pad only (a Bluetooth pad gives the sticks).
+- The on-screen sticks are fixed rings (no floating stick that appears under the thumb), only exist in the analog pad modes, and their dead zone and size are not adjustable yet (size follows the pad's).
 - The debug workspace puts its panels in tabs on a phone, but its machine bar and pills ignore the
   safe area: held sideways, the camera cutout can cover the start of the bar. The workspace is for
   debugging, the game and its menus are not affected.

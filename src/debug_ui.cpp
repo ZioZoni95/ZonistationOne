@@ -6896,6 +6896,7 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
          * on other platforms. */
         const int touch = android_ui_frame(g_shell == SHELL_GAMEPLAY && !g_gp_menu_open);
         if (touch & TP_ACTION_MENU)  (void)debug_ui_escape_pressed();
+        if (touch & TP_ACTION_ANALOG) sio_cycle_pad_mode(nullptr);   /* the pad's Analog button */
         if (touch & TP_ACTION_DEBUG) { g_shell = SHELL_DEBUG; g_mode = MODE_HOST; g_layout_dirty = true; }
         vram_view_publish_hidden(inter);
         touch_drag_scroll();

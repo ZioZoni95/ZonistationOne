@@ -41,13 +41,15 @@ enum {
 enum {
     TP_ACTION_MENU  = 1 << 0,   /* open the quick menu (Esc) */
     TP_ACTION_DEBUG = 1 << 1,   /* switch to the debug workspace */
-    TP_ACTION_HIDE  = 1 << 2    /* hide or show the pad itself */
+    TP_ACTION_HIDE  = 1 << 2,   /* hide or show the pad itself */
+    TP_ACTION_ANALOG = 1 << 3   /* the pad's Analog button: digital -> analog -> stick */
 };
 
 typedef enum {
     TP_SHAPE_DPAD = 0,          /* the cross; direction from the angle */
     TP_SHAPE_CIRCLE,            /* face buttons, Start, Select */
-    TP_SHAPE_RECT               /* shoulders, the two interface keys */
+    TP_SHAPE_RECT,              /* shoulders, the interface keys */
+    TP_SHAPE_STICK              /* an analog stick: a ring and a knob; only in analog modes */
 } TouchShape;
 
 typedef struct {
@@ -57,10 +59,11 @@ typedef struct {
     uint16_t    bits;           /* buttons it presses (DPAD: all four directions) */
     int         action;         /* TP_ACTION_* for the interface keys, else 0 */
     const char* label;
+    int         stick;          /* STICK: 0 = left, 1 = right */
 } TouchControl;
 
 #define TOUCH_PAD_MAX_FINGERS  10
-#define TOUCH_PAD_MAX_CONTROLS 16
+#define TOUCH_PAD_MAX_CONTROLS 20
 
 /* What the player can change, kept in zs1_touch.txt (key=value lines). The
  * same four settings the common Android emulators offer for their overlays:
@@ -142,6 +145,20 @@ void touch_pad_release_all(void);
  * while inside it), and a finger in the gap between two
  * neighbouring face buttons presses both (Cross+Circle, ...). */
 uint16_t touch_pad_buttons(void);
+
+/* Whether the pad being emulated is in an analog mode (digital: false). Only
+ * then are the two sticks and the L3/R3 keys laid out, and the other controls
+ * make room for them; a finger on a stick when the mode goes back to digital
+ * lets go of it. Cheap to call every frame: it re-lays out only on a change. */
+void touch_pad_set_analog_mode(bool analog);
+
+/* The sticks as the SIO wants them: -32768..32767, centre 0, y positive
+ * downwards (the SDL axis convention controller.c passes on). Full deflection is
+ * the knob at the ring's edge; a finger beyond it is clamped to the ring. The
+ * return value is a bit mask, 1 = left stick held, 2 = right stick held, and a
+ * stick not held leaves its two outputs untouched so the caller keeps whatever
+ * a physical pad said. */
+int touch_pad_analog(int16_t* lx, int16_t* ly, int16_t* rx, int16_t* ry);
 
 /* Interface actions since the last call (TP_ACTION_*), then cleared. */
 int touch_pad_take_actions(void);

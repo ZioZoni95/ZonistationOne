@@ -85,6 +85,11 @@ void android_host_process_event(SDL_Event* ev);
 /* The pad word (0 = pressed) with the touch pad's buttons merged in. */
 uint16_t android_host_filter_pad(uint16_t word);
 
+/* The four stick values about to go to the SIO (raw -32768..32767), with the
+ * on-screen sticks laid over them: a stick under a finger overrides, the other
+ * keeps what a physical pad said. */
+void android_host_filter_analog(int16_t* lx, int16_t* ly, int16_t* rx, int16_t* ry);
+
 /* A path the file picker returned. A content:// URI is copied into `dir`
  * (relative, e.g. "games") and `out` receives the new path: 1. Not a URI: 0,
  * `out` untouched, use the path as it is. The copy failed: -1, `out` holds the
@@ -114,6 +119,9 @@ static inline void android_host_window_hints(void) {}
 static inline SDL_WindowFlags android_host_window_flags(void) { return 0; }
 static inline void android_host_process_event(SDL_Event* ev) { (void)ev; }
 static inline uint16_t android_host_filter_pad(uint16_t word) { return word; }
+static inline void android_host_filter_analog(int16_t* lx, int16_t* ly, int16_t* rx, int16_t* ry) {
+    (void)lx; (void)ly; (void)rx; (void)ry;
+}
 static inline int android_host_import(const char* path, const char* dir, char* out, size_t out_size) {
     (void)path; (void)dir; (void)out; (void)out_size; return 0;
 }

@@ -363,6 +363,10 @@ uint16_t android_host_filter_pad(uint16_t word) {
     return (uint16_t)(word & (uint16_t)~touch_pad_buttons());
 }
 
+void android_host_filter_analog(int16_t* lx, int16_t* ly, int16_t* rx, int16_t* ry) {
+    (void)touch_pad_analog(lx, ly, rx, ry);
+}
+
 /* --- files ----------------------------------------------------------------- */
 
 /* The name the user sees for a content:// URI. The URI's own text often holds

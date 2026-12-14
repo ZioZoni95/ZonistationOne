@@ -181,7 +181,8 @@ both systems — see "The two shells" below.
 keep it from leaking into the desktop builds:
 
 - **One module.** Everything Android is `src/android/` (`android_host.c` platform layer,
-  `touch_pad.c` pad logic, `android_ui.cpp` ImGui) with `include/android_host.h`, `android_ui.h`,
+  `touch_pad.c` pad logic - the D-pad, face buttons and, in analog pad modes only, two sticks and L3/R3, fed to
+  the SIO by `android_host_filter_analog()`; `android_ui.cpp` ImGui) with `include/android_host.h`, `android_ui.h`,
   `touch_pad.h`. The rest of the tree calls it at fixed points only (listed in `docs/ANDROID.md`), and
   on every other platform those calls are empty inline stubs — no `#ifdef __ANDROID__` elsewhere,
   except `SDL_main.h` in `main.c`. The desktop Makefile never compiles `src/android/`;

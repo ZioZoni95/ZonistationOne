@@ -19,7 +19,7 @@
 /* What a finger belongs to: nothing yet (tested against every control each
  * time), the D-pad (captured until it lifts), or the touch that brought an
  * auto-hidden pad back (presses nothing until it lifts). */
-enum { OWN_FREE = 0, OWN_DPAD, OWN_SWALLOWED };
+enum { OWN_FREE = 0, OWN_DPAD, OWN_SWALLOWED, OWN_LSTICK, OWN_RSTICK };
 
 typedef struct {
     bool     used;
@@ -36,6 +36,7 @@ static float          s_safe[4];          /* left, top, right, bottom, fractions
 static bool           s_active;
 static bool           s_visible = true;
 static bool           s_auto_hidden;
+static bool           s_analog;           /* the emulated pad is in an analog mode */
 static int            s_actions;
 static uint16_t       s_prev_pressed;
 static TouchPadConfig s_cfg;
@@ -55,7 +56,9 @@ static bool is_face(const TouchControl* c) {
  * phone, tablet and split-screen shapes. Thumbs rest at the bottom corners. */
 
 #define ADD(shape_, x_, y_, w_, h_, bits_, action_, label_) \
-    s_ctl[s_ctl_n++] = (TouchControl){ (shape_), (x_), (y_), (w_), (h_), (uint16_t)(bits_), (action_), (label_) }
+    s_ctl[s_ctl_n++] = (TouchControl){ (shape_), (x_), (y_), (w_), (h_), (uint16_t)(bits_), (action_), (label_), 0 }
+#define ADD_STICK(x_, y_, d_, which_, label_) \
+    s_ctl[s_ctl_n++] = (TouchControl){ TP_SHAPE_STICK, (x_), (y_), (d_), (d_), 0, 0, (label_), (which_) }
 
 static void layout(void) {
     s_ctl_n = 0;
@@ -77,14 +80,21 @@ static void layout(void) {
     float k = u * s_cfg.scale;
     float kmax = (aw - 0.16f * u) / 0.87f;
     if (!portrait) {
-        const float k_ss   = (0.5f * aw - 0.06f * u) / 0.455f;
-        const float k_keys = (0.5f * aw - 0.307f * u) / 0.273f;
+        /* Analog modes: the Select/Start row grows by L3 and R3 on each side,
+         * and the two sticks need room between the D-pad and the face diamond
+         * (at least 0.24 u across each, which is what 0.78 u of that gap and
+         * the 0.8625 k the two clusters take add up to). */
+        const float k_ss   = s_analog ? (0.5f * aw - 0.06f * u) / 0.693f
+                                      : (0.5f * aw - 0.06f * u) / 0.455f;
+        const float k_keys = (0.5f * aw - 0.392f * u) / 0.273f;
         const float k_vert = (ah - 0.16f * u) / 0.68f;
+        const float k_stk  = (aw - 0.78f * u) / 0.8625f;
         if (k_ss < kmax)   kmax = k_ss;
         if (k_keys < kmax) kmax = k_keys;
         if (k_vert < kmax) kmax = k_vert;
+        if (s_analog && k_stk < kmax) kmax = k_stk;
     } else {
-        const float k_vert = (ah - 0.33f * u) / 0.74f;
+        const float k_vert = s_analog ? (ah - 0.40f * u) / 1.06f : (ah - 0.33f * u) / 0.74f;
         if (k_vert < kmax) kmax = k_vert;
     }
     if (k > kmax) k = kmax;
@@ -107,6 +117,7 @@ static void layout(void) {
     const float ss_d = 0.10f * k, ss_o = 0.12f * k;
     const float ik_w = 0.14f * u, ik_h = 0.115f * u, ik_o = 0.17f * u;   /* 48 dp tall to touch on a phone */
     float sh_y, ss_y, ik_y;
+    float stk_d = 0.0f, stk_lx = 0.0f, stk_rx = 0.0f, stk_y = 0.0f;
 
     if (!portrait) {
         /* Shoulders in the top corners, L2/R2 on the edge, L1/R1 below them;
@@ -117,14 +128,33 @@ static void layout(void) {
         ik_y = T + m + 0.5f * ik_h;
         const float dpad_reach = dpad_x + 0.575f * dpad_d;            /* hit radius, see hit() */
         const float face_reach = face_x - face_o - 0.75f * face_d;
-        const bool bottom = cx - ss_o - 0.6f * ss_d >= dpad_reach + 0.02f * u &&
+        const bool bottom = !s_analog &&
+                            cx - ss_o - 0.6f * ss_d >= dpad_reach + 0.02f * u &&
                             cx + ss_o + 0.6f * ss_d <= face_reach - 0.02f * u;
         ss_y = bottom ? B - m - 0.5f * ss_d : T + m + ik_h + g + 0.5f * ss_d;
+        if (s_analog) {
+            /* Between the two clusters, on their baseline, centred in the gap. */
+            const float gl = dpad_reach + 0.02f * u, gr = face_reach - 0.02f * u;
+            stk_d = fminf(0.36f * u, (gr - gl - 0.04f * u) / 2.3f);
+            const float hs = 0.575f * stk_d + 0.02f * u;
+            stk_lx = 0.5f * (gl + gr) - hs;
+            stk_rx = 0.5f * (gl + gr) + hs;
+            stk_y  = base_y;
+        }
     } else {
         /* Upright: everything stacks up from the bottom, under the picture —
          * Select/Start above the D-pad row, the shoulders above them, the keys
          * on top. */
         ss_y = base_y - 0.5f * dpad_d - g - 0.6f * ss_d;
+        if (s_analog) {
+            /* A row of two sticks above the D-pad and the diamond, over their
+             * columns; Select/Start and everything above move up by its height. */
+            stk_d  = fminf(0.8f * dpad_d, 0.85f * (face_x - dpad_x) / 1.15f);
+            stk_lx = dpad_x;
+            stk_rx = face_x;
+            stk_y  = base_y - 0.235f * k - g - 0.575f * stk_d;
+            ss_y   = stk_y - 0.575f * stk_d - g - 0.6f * ss_d;
+        }
         sh_y = ss_y - 0.6f * ss_d - g - 1.5f * sh_h - 0.02f * u;
         ik_y = sh_y - 0.5f * sh_h - g - 0.5f * ik_h;
     }
@@ -137,11 +167,22 @@ static void layout(void) {
     ADD(TP_SHAPE_CIRCLE, cx - ss_o, ss_y, ss_d, ss_d, TP_SELECT, 0, "Select");
     ADD(TP_SHAPE_CIRCLE, cx + ss_o, ss_y, ss_d, ss_d, TP_START, 0, "Start");
 
-    ADD(TP_SHAPE_RECT, cx - ik_o, ik_y, ik_w, ik_h, 0, TP_ACTION_MENU,  "Menu");
-    ADD(TP_SHAPE_RECT, cx,        ik_y, ik_w, ik_h, 0, TP_ACTION_HIDE,  "Pad");
-    ADD(TP_SHAPE_RECT, cx + ik_o, ik_y, ik_w, ik_h, 0, TP_ACTION_DEBUG, "Debug");
+    if (s_analog) {
+        ADD(TP_SHAPE_CIRCLE, cx - 3.0f * ss_o, ss_y, ss_d, ss_d, TP_L3, 0, "L3");
+        ADD(TP_SHAPE_CIRCLE, cx + 3.0f * ss_o, ss_y, ss_d, ss_d, TP_R3, 0, "R3");
+        ADD_STICK(stk_lx, stk_y, stk_d, 0, "L");
+        ADD_STICK(stk_rx, stk_y, stk_d, 1, "R");
+    }
+
+    /* Menu, the Analog button (its label is the mode, drawn by the Android UI),
+     * Pad and Debug. */
+    ADD(TP_SHAPE_RECT, cx - 1.5f * ik_o, ik_y, ik_w, ik_h, 0, TP_ACTION_MENU,   "Menu");
+    ADD(TP_SHAPE_RECT, cx - 0.5f * ik_o, ik_y, ik_w, ik_h, 0, TP_ACTION_ANALOG, "Analog");
+    ADD(TP_SHAPE_RECT, cx + 0.5f * ik_o, ik_y, ik_w, ik_h, 0, TP_ACTION_HIDE,   "Pad");
+    ADD(TP_SHAPE_RECT, cx + 1.5f * ik_o, ik_y, ik_w, ik_h, 0, TP_ACTION_DEBUG,  "Debug");
 }
 #undef ADD
+#undef ADD_STICK
 
 /* --- settings -------------------------------------------------------------- */
 
@@ -235,6 +276,7 @@ void touch_pad_init(void) {
     s_active       = false;
     s_visible      = true;
     s_auto_hidden  = false;
+    s_analog       = false;
     s_actions      = 0;
     s_prev_pressed = 0;
     touch_pad_config_default(&s_cfg);
@@ -290,6 +332,10 @@ static bool hit(const TouchControl* c, float x, float y) {
     switch (c->shape) {
         case TP_SHAPE_DPAD: {
             /* A little past the drawn edge: a thumb pushing hard drifts out. */
+            const float r = 0.5f * c->w * 1.15f;
+            return dx * dx + dy * dy <= r * r;
+        }
+        case TP_SHAPE_STICK: {
             const float r = 0.5f * c->w * 1.15f;
             return dx * dx + dy * dy <= r * r;
         }
@@ -354,6 +400,10 @@ void touch_pad_finger_down(uint64_t id, float x, float y) {
     }
     const TouchControl* d = dpad_control();
     if (d && s_visible && hit(d, x, y)) f->owner = OWN_DPAD;
+    /* A stick keeps the finger that landed on it, like the D-pad does. */
+    for (int i = 0; i < s_ctl_n && f->owner == OWN_FREE; i++)
+        if (s_ctl[i].shape == TP_SHAPE_STICK && s_visible && hit(&s_ctl[i], x, y))
+            f->owner = s_ctl[i].stick ? OWN_RSTICK : OWN_LSTICK;
     /* The interface keys act on the touch itself, once, not while held. */
     for (int i = 0; i < s_ctl_n; i++)
         if (s_ctl[i].action && control_live(&s_ctl[i]) && hit(&s_ctl[i], x, y))
@@ -379,6 +429,7 @@ uint16_t touch_pad_buttons(void) {
     for (int f = 0; f < TOUCH_PAD_MAX_FINGERS; f++) {
         const Finger* fg = &s_fingers[f];
         if (!fg->used || fg->owner == OWN_SWALLOWED) continue;
+        if (fg->owner == OWN_LSTICK || fg->owner == OWN_RSTICK) continue;   /* analog, see touch_pad_analog() */
         if (fg->owner == OWN_DPAD) {
             if (d) b |= dpad_bits(d, fg->x, fg->y);
             continue;
@@ -401,6 +452,50 @@ uint16_t touch_pad_take_new_presses(void) {
     const uint16_t fresh = (uint16_t)(now & ~s_prev_pressed);
     s_prev_pressed = now;
     return fresh;
+}
+
+void touch_pad_set_analog_mode(bool analog) {
+    if (analog == s_analog) return;
+    s_analog = analog;
+    /* The sticks go away with the mode; a finger on one must not become a
+     * button press where the stick was. */
+    for (int i = 0; i < TOUCH_PAD_MAX_FINGERS; i++)
+        if (s_fingers[i].used && (s_fingers[i].owner == OWN_LSTICK || s_fingers[i].owner == OWN_RSTICK))
+            s_fingers[i].owner = OWN_SWALLOWED;
+    layout();
+}
+
+/* The knob's deflection from the finger: the ring's radius is full travel, a
+ * small dead centre so a resting thumb reads 0, the rest rescaled so the
+ * output still reaches full. */
+static void stick_value(const TouchControl* c, float x, float y, int16_t* ox, int16_t* oy) {
+    const float r = 0.5f * c->w;
+    float dx = (x - c->x) / r, dy = (y - c->y) / r;
+    float len = sqrtf(dx * dx + dy * dy);
+    if (len > 1.0f) { dx /= len; dy /= len; len = 1.0f; }
+    const float dead = 0.10f;
+    if (len < dead) { *ox = 0; *oy = 0; return; }
+    const float k = (len - dead) / (1.0f - dead) / len;
+    *ox = (int16_t)lrintf(clampf(dx * k, -1.0f, 1.0f) * 32767.0f);
+    *oy = (int16_t)lrintf(clampf(dy * k, -1.0f, 1.0f) * 32767.0f);
+}
+
+int touch_pad_analog(int16_t* lx, int16_t* ly, int16_t* rx, int16_t* ry) {
+    if (!s_active || !touch_pad_visible() || !s_analog) return 0;
+    int mask = 0;
+    for (int f = 0; f < TOUCH_PAD_MAX_FINGERS; f++) {
+        const Finger* fg = &s_fingers[f];
+        if (!fg->used || (fg->owner != OWN_LSTICK && fg->owner != OWN_RSTICK)) continue;
+        const int which = fg->owner == OWN_RSTICK;
+        for (int i = 0; i < s_ctl_n; i++) {
+            const TouchControl* c = &s_ctl[i];
+            if (c->shape != TP_SHAPE_STICK || c->stick != which) continue;
+            if (which) stick_value(c, fg->x, fg->y, rx, ry);
+            else       stick_value(c, fg->x, fg->y, lx, ly);
+            mask |= 1 << which;
+        }
+    }
+    return mask;
 }
 
 int touch_pad_take_actions(void) {

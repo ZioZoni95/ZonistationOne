@@ -19,6 +19,7 @@
 #include "touch_pad.h"
 extern "C" {   /* a C header without its own guard, as in debug_ui.cpp */
 #include "host_info.h"
+#include "sio.h"
 }
 
 #include <SDL3/SDL.h>
@@ -74,9 +75,23 @@ void draw_symbol(ImDrawList* dl, const TouchControl& c, float th) {
     }
 }
 
-void draw_label(ImDrawList* dl, const TouchControl& c) {
-    const ImVec2 sz = ImGui::CalcTextSize(c.label);
-    dl->AddText(ImVec2(c.x - 0.5f * sz.x, c.y - 0.5f * sz.y), kText, c.label);
+void draw_label(ImDrawList* dl, const TouchControl& c, const char* text = nullptr, ImU32 col = 0) {
+    if (!text) text = c.label;
+    const ImVec2 sz = ImGui::CalcTextSize(text);
+    dl->AddText(ImVec2(c.x - 0.5f * sz.x, c.y - 0.5f * sz.y), col ? col : kText, text);
+}
+
+/* An analog stick: the ring is the full travel, the knob sits where the finger
+ * is. The knob's offset is the same one the machine gets (touch_pad_analog),
+ * so what is drawn is what the game reads. */
+void draw_stick(ImDrawList* dl, const TouchControl& c, bool held, float th, int16_t vx, int16_t vy) {
+    const float R = 0.5f * c.w;
+    dl->AddCircleFilled(ImVec2(c.x, c.y), R, kIdle);
+    dl->AddCircle(ImVec2(c.x, c.y), R, kLine, 0, 0.75f * th);
+    const float kr = 0.42f * R;
+    const float kx = held ? c.x + (float)vx / 32767.0f * (R - kr) : c.x;
+    const float ky = held ? c.y + (float)vy / 32767.0f * (R - kr) : c.y;
+    dl->AddCircleFilled(ImVec2(kx, ky), kr, held ? kPressed : kLine);
 }
 
 /* The D-pad as a cross; each arm lights for its own direction, so a diagonal
@@ -99,6 +114,9 @@ void draw_dpad(ImDrawList* dl, const TouchControl& c, uint16_t held, float th) {
 
 void draw_pad(uint16_t held) {
     set_palette();
+    int16_t lx = 0, ly = 0, rx = 0, ry = 0;
+    const int analog_mask = touch_pad_analog(&lx, &ly, &rx, &ry);
+    const SioPadMode mode = sio_get_pad_mode(nullptr);
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float th = 2.0f * ImGui::GetIO().FontGlobalScale;
     const TouchControl* c;
@@ -117,13 +135,28 @@ void draw_pad(uint16_t held) {
                 if (k.bits & (TP_TRIANGLE | TP_CIRCLE | TP_CROSS | TP_SQUARE)) draw_symbol(dl, k, th * 1.5f);
                 else draw_label(dl, k);
                 break;
+            case TP_SHAPE_STICK: {
+                const int bit = 1 << k.stick;
+                draw_stick(dl, k, (analog_mask & bit) != 0, th, k.stick ? rx : lx, k.stick ? ry : ly);
+                break;
+            }
             case TP_SHAPE_RECT: {
                 const ImVec2 p0(k.x - 0.5f * k.w, k.y - 0.5f * k.h), p1(k.x + 0.5f * k.w, k.y + 0.5f * k.h);
                 /* Fully rounded, as Material's buttons; the interface keys are
                  * outlined buttons, the shoulders tonal ones. */
                 dl->AddRectFilled(p0, p1, on ? kPressed : kIdle, 0.5f * k.h);
                 if (k.action) dl->AddRect(p0, p1, kLine, 0.5f * k.h, 0, 0.75f * th);
-                draw_label(dl, k);
+                if (k.action == TP_ACTION_ANALOG) {
+                    /* The key shows the mode it is in, in the LED's own colour:
+                     * off, red, green (DOCS/controllersandmemorycards.md:369-372). */
+                    const float sa = 0.55f + 0.45f * touch_pad_config()->opacity;
+                    const char* name = mode == SIO_PAD_ANALOG ? "Analog" : mode == SIO_PAD_STICK ? "Stick" : "Digital";
+                    const ImU32 col = mode == SIO_PAD_ANALOG ? tone(255, 120, 110, sa)
+                                    : mode == SIO_PAD_STICK  ? tone(110, 230, 140, sa) : 0;
+                    draw_label(dl, k, name, col);
+                } else {
+                    draw_label(dl, k);
+                }
                 break;
             }
         }
@@ -192,6 +225,7 @@ extern "C" void android_ui_touch_settings(void) {
 
 extern "C" int android_ui_frame(bool active) {
     const ImVec2 view = ImGui::GetIO().DisplaySize;
+    touch_pad_set_analog_mode(sio_get_pad_mode(nullptr) != SIO_PAD_DIGITAL);
     touch_pad_set_view(view.x, view.y, active);
     if (active) draw_pad(touch_pad_buttons());
     const int actions = touch_pad_take_actions();

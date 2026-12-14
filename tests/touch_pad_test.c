@@ -59,8 +59,9 @@ static bool face_pair_adjacent(uint16_t a, uint16_t b) {
            m == (TP_CROSS | TP_SQUARE)    || m == (TP_SQUARE | TP_TRIANGLE);
 }
 
-static void check_shape(float w, float h, float scale, const float safe[4], const char* name) {
+static void check_shape(float w, float h, float scale, const float safe[4], const char* name, bool analog) {
     touch_pad_init();
+    touch_pad_set_analog_mode(analog);
     TouchPadConfig cfg;
     touch_pad_config_default(&cfg);
     cfg.scale = scale;
@@ -70,7 +71,8 @@ static void check_shape(float w, float h, float scale, const float safe[4], cons
 
     const TouchControl* c;
     const int n = touch_pad_layout(&c);
-    CHECK(n == 14, "%s x%.1f: %d controls, want 14", name, (double)scale, n);
+    const int want = analog ? 19 : 15;
+    CHECK(n == want, "%s x%.1f%s: %d controls, want %d", name, (double)scale, analog ? " analog" : "", n, want);
 
     const float L = w * safe[0], T = h * safe[1], R = w - w * safe[2], B = h - h * safe[3];
     bool inside = true;
@@ -79,7 +81,7 @@ static void check_shape(float w, float h, float scale, const float safe[4], cons
         if (c[i].x - hw < L - 0.01f || c[i].x + hw > R + 0.01f ||
             c[i].y - hh < T - 0.01f || c[i].y + hh > B + 0.01f) {
             inside = false;
-            printf("  %s x%.1f: %s outside the safe area\n", name, (double)scale, c[i].label);
+            printf("  %s%s x%.1f: %s outside the safe area\n", name, analog ? " analog" : "", (double)scale, c[i].label);
         }
     }
     CHECK(inside, "%s x%.1f: every control inside the safe area", name, (double)scale);
@@ -97,7 +99,7 @@ static void check_shape(float w, float h, float scale, const float safe[4], cons
             if (hits < 2) continue;
             if (hits == 2 && face_pair_adjacent(c[a].bits, c[b].bits)) continue;
             bad++;
-            printf("  %s x%.1f: (%.0f,%.0f) reaches %s and %s\n", name, (double)scale,
+            printf("  %s%s x%.1f: (%.0f,%.0f) reaches %s and %s\n", name, analog ? " analog" : "", (double)scale,
                    (double)x, (double)y, c[a].label, c[b].label);
         }
     CHECK(bad == 0, "%s x%.1f: no point reaches two controls except face neighbours", name, (double)scale);
@@ -122,10 +124,95 @@ static void test_layout_shapes(void) {
     static const float scales[]   = { TOUCH_PAD_SCALE_MIN, 1.0f, TOUCH_PAD_SCALE_MAX };
     for (unsigned s = 0; s < sizeof shapes / sizeof shapes[0]; s++)
         for (unsigned k = 0; k < sizeof scales / sizeof scales[0]; k++) {
-            check_shape(shapes[s].w, shapes[s].h, scales[k], none, shapes[s].name);
-            check_shape(shapes[s].w, shapes[s].h, scales[k], cutout, shapes[s].name);
-            check_shape(shapes[s].w, shapes[s].h, scales[k], bars, shapes[s].name);
+            for (int an = 0; an < 2; an++) {
+                check_shape(shapes[s].w, shapes[s].h, scales[k], none, shapes[s].name, an);
+                check_shape(shapes[s].w, shapes[s].h, scales[k], cutout, shapes[s].name, an);
+                check_shape(shapes[s].w, shapes[s].h, scales[k], bars, shapes[s].name, an);
+            }
         }
+}
+
+/* Analog modes: the sticks, L3/R3 and the Analog key. */
+static void test_analog(void) {
+    reset();
+    int16_t lx = 7, ly = 7, rx = 7, ry = 7;
+    CHECK(find_label("L") == NULL && find_label("L3") == NULL, "digital mode: no sticks, no L3/R3");
+    CHECK(find_label("Analog") != NULL, "the Analog key is always there");
+    CHECK(touch_pad_analog(&lx, &ly, &rx, &ry) == 0, "digital mode: no stick is held");
+
+    touch_pad_set_analog_mode(true);
+    const TouchControl* l = find_label("L");
+    const TouchControl* r = find_label("R");
+    CHECK(l && r && l->shape == TP_SHAPE_STICK && r->shape == TP_SHAPE_STICK, "analog mode lays out two sticks");
+    CHECK(l && r && l->x < r->x && l->stick == 0 && r->stick == 1, "left stick on the left");
+    CHECK(find_label("L3") && find_label("R3"), "L3 and R3 appear with the sticks");
+
+    /* At rest: nothing held, outputs untouched. */
+    CHECK(touch_pad_analog(&lx, &ly, &rx, &ry) == 0 && lx == 7 && ry == 7, "no finger: outputs untouched");
+
+    /* A finger on the left stick, pushed right by half the radius. */
+    const float R = 0.5f * l->w;
+    touch_pad_finger_down(1, l->x, l->y);
+    CHECK(touch_pad_analog(&lx, &ly, &rx, &ry) == 1, "a finger on the left stick holds it");
+    CHECK(lx == 0 && ly == 0 && rx == 7, "centre reads 0 (the dead centre), the right stick untouched");
+    touch_pad_finger_move(1, l->x + 0.5f * R, l->y);
+    touch_pad_analog(&lx, &ly, &rx, &ry);
+    CHECK(lx > 10000 && lx < 20000 && ly == 0, "half way right: about half of the range, y 0 (lx=%d ly=%d)", lx, ly);
+    touch_pad_finger_move(1, l->x + 5.0f * R, l->y - 5.0f * R);
+    touch_pad_analog(&lx, &ly, &rx, &ry);
+    CHECK(lx > 20000 && ly < -20000, "far up-right: clamped to the ring, y negative is up (lx=%d ly=%d)", lx, ly);
+    const double len = sqrt((double)lx * lx + (double)ly * ly);
+    CHECK(len > 32000.0 && len < 33500.0, "the clamp keeps full deflection at unit length (%.0f)", len);
+    CHECK(touch_pad_buttons() == 0, "a finger on a stick presses no button, wherever it drifts");
+    touch_pad_finger_move(1, l->x - R, l->y + 3.0f * R);
+    touch_pad_analog(&lx, &ly, &rx, &ry);
+    CHECK(lx < 0 && ly > 0, "down-left reads negative x, positive y");
+
+    /* Both sticks at once, and a button with a third finger. */
+    const TouchControl* cross = find_label("Cross");
+    touch_pad_finger_down(2, r->x, r->y);
+    touch_pad_finger_move(2, r->x, r->y + R);
+    touch_pad_finger_down(3, cross->x, cross->y);
+    CHECK(touch_pad_analog(&lx, &ly, &rx, &ry) == 3, "both sticks held");
+    CHECK(ry > 30000 && rx == 0, "right stick pushed down (ry=%d)", ry);
+    CHECK(touch_pad_buttons() == TP_CROSS, "Cross still works with both sticks held");
+    touch_pad_finger_up(1);
+    CHECK(touch_pad_analog(&lx, &ly, &rx, &ry) == 2, "lifting a finger lets its stick go");
+
+    /* L3 / R3 are buttons. */
+    touch_pad_finger_up(2);
+    touch_pad_finger_up(3);
+    touch_pad_finger_down(4, find_label("L3")->x, find_label("L3")->y);
+    CHECK(touch_pad_buttons() == TP_L3, "L3 presses L3");
+    touch_pad_finger_up(4);
+
+    /* Going back to digital while a stick is held: no button appears. */
+    touch_pad_finger_down(5, l->x, l->y);
+    touch_pad_set_analog_mode(false);
+    CHECK(touch_pad_analog(&lx, &ly, &rx, &ry) == 0, "digital again: no stick");
+    CHECK(touch_pad_buttons() == 0, "the finger that held a stick presses nothing after the mode change");
+    touch_pad_finger_up(5);
+
+    /* The D-pad is untouched by all this. */
+    touch_pad_set_analog_mode(true);
+    const TouchControl* d = find_label("D-pad");
+    touch_pad_finger_down(6, d->x + 0.3f * d->w, d->y);
+    CHECK(touch_pad_buttons() == TP_RIGHT, "the D-pad still works in analog mode");
+    touch_pad_finger_up(6);
+
+    /* The Analog key is an interface key. */
+    const TouchControl* a = find_label("Analog");
+    (void)touch_pad_take_actions();
+    touch_pad_finger_down(7, a->x, a->y);
+    CHECK(touch_pad_take_actions() == TP_ACTION_ANALOG, "a tap on Analog asks for the next pad mode");
+    CHECK(touch_pad_buttons() == 0, "and presses no button");
+    touch_pad_finger_up(7);
+
+    /* Hidden: the sticks answer nothing. */
+    touch_pad_finger_down(8, l->x, l->y);
+    touch_pad_set_visible(false);
+    CHECK(touch_pad_analog(&lx, &ly, &rx, &ry) == 0, "a hidden pad reports no stick");
+    touch_pad_set_visible(true);
 }
 
 /* Swap Cross / Circle for the touch pad: the keyboard and pad have their own flag. */
@@ -170,6 +257,7 @@ static void test_target_size(void) {
         float span;
         if (c[i].shape == TP_SHAPE_RECT) span = 1.1f * (c[i].w < c[i].h ? c[i].w : c[i].h);
         else if (c[i].shape == TP_SHAPE_DPAD) span = 0.5f * c[i].w;   /* one arm */
+        else if (c[i].shape == TP_SHAPE_STICK) span = 1.15f * c[i].w;
         else span = 2.0f * (is_face(&c[i]) ? 0.75f : 0.6f) * c[i].w;
         CHECK(span >= 48.0f, "%s: %.0f dp to touch, Material asks 48", c[i].label, (double)span);
     }
@@ -195,7 +283,7 @@ static void test_scale_and_safe_area(void) {
           "a left cutout moves the D-pad clear of it");
     CHECK(find_label("D-pad")->x > x0, "the D-pad moved right");
     touch_pad_set_safe_area(0.9f, 0.9f, 0.9f, 0.9f);
-    CHECK(touch_pad_layout(NULL) == 14, "absurd insets are clamped, the pad still lays out");
+    CHECK(touch_pad_layout(NULL) == 15, "absurd insets are clamped, the pad still lays out");
 }
 
 /* --- input ----------------------------------------------------------------- */
@@ -424,6 +512,7 @@ int main(void) {
     test_haptics();
     test_config();
     test_swap_cross_circle();
+    test_analog();
     test_target_size();
     test_scale_and_safe_area();
     test_layout_shapes();

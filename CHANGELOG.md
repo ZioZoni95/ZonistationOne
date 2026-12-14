@@ -7,6 +7,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-14: on-screen analog sticks, the Analog key, and the launcher icon
+
+Asked after the phone test: the touch controls had no digital/analog switch and no analog sticks.
+
+- **Analog key** (`TP_ACTION_ANALOG`), a fourth interface key beside Menu / Pad / Debug. A tap does what
+  F12 does, `sio_cycle_pad_mode()`: digital -> analog -> stick. Its label is the mode it is in, in the
+  mode's LED colour (digital plain, analog red, stick green; `DOCS/controllersandmemorycards.md:369-372`).
+- **Two on-screen sticks and L3/R3**, laid out **only while the pad is in an analog mode**
+  (`touch_pad_set_analog_mode()`, fed each frame from `sio_get_pad_mode()`), so digital mode looks as before
+  plus the new key. A finger that lands on a stick keeps it until it lifts; the ring is full travel, a 10 %
+  dead centre reads 0 and the rest is rescaled so the output still reaches full, y positive downwards as the SDL
+  axis the SIO already takes. Landscape: the sticks sit between the D-pad and the diamond, Select/Start/L3/R3 in
+  a row under the keys; upright: a row of sticks above the D-pad and the diamond. The other controls shrink
+  where the sticks would not fit (never below the sticks' 0.24 of the short side). The values reach the SIO
+  through `android_host_filter_analog()` (stub elsewhere), laid over the physical pad's: a held stick
+  overrides, the other keeps what a controller says. If the mode goes back to digital under a finger, that finger
+  presses nothing.
+- `TouchControl` gained `stick`, `TOUCH_PAD_MAX_CONTROLS` is 20.
+- **Launcher icon**: the start screen's emblem (a ring, the four pad symbols in the pad's colours) as an adaptive
+  icon in vectors - navy gradient background, foreground, **monochrome** layer for themed icons - plus
+  `ic_launcher_round`; `android:roundIcon` set. The old disc placeholder and `colors.xml` are gone.
+- Checked: `tests/touch_pad_test.c` 650 checks (was 354; `test_analog`, and the layout checks now run in digital
+  and analog on all ten screen shapes x three sizes x three safe areas: 15 / 19 controls, inside the safe area,
+  nothing reachable together except face neighbours, >= 48 dp); `make test` 18 of 18; the desktop build has no new
+  warning; the APK builds; the touch interface photographed in the desktop touch simulation with scripted fingers
+  (both sticks deflected, Cross held; digital and analog), and the icon rendered from its SVG twin.
+  **Not checked**: on the phone itself; the icon as drawn by a launcher; stick feel in a game (dead centre, size).
+
 ### 2026-12-14: the controller window and the debug panels on a phone, and a Touch tab
 
 Reported on the phone: the debug windows could not be closed and opened, and the mapping covered only
