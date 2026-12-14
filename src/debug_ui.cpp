@@ -103,6 +103,33 @@ static ImFont* g_font_mono = nullptr;
 static ImFont* g_font_h1   = nullptr;
 static float   g_ui_scale  = 1.0f;
 
+/* The UI profile (android_ui.h), read at init and refreshed every frame for the
+ * safe area. On a touch screen (`g_touch`, the Android app) the interface
+ * follows Material 3 as a Pixel draws it: the Pixel theme, tonal surfaces with
+ * no outlines, fully rounded buttons, 48 dp targets, lists that scroll by
+ * dragging, no keyboard hints, the content kept out of the camera cutout and
+ * the system bars, and one workspace panel at a time. The desktop's profile is
+ * all zeros and none of it applies there. */
+static bool        g_touch = false;
+static float       g_safe[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   /* left, top, right, bottom, fractions */
+static const char* g_default_theme = nullptr;
+
+static void ui_profile_refresh(void) {
+    UiProfile p;
+    android_ui_profile(&p);
+    g_touch = p.touch;
+    for (int i = 0; i < 4; i++) g_safe[i] = p.safe[i];
+    g_default_theme = p.default_theme;
+}
+
+/* The part of the main viewport the safe area leaves, in screen units. */
+static void safe_work_rect(ImVec2* p0, ImVec2* p1) {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    *p0 = ImVec2(vp->WorkPos.x + vp->WorkSize.x * g_safe[0], vp->WorkPos.y + vp->WorkSize.y * g_safe[1]);
+    *p1 = ImVec2(vp->WorkPos.x + vp->WorkSize.x * (1.0f - g_safe[2]),
+                 vp->WorkPos.y + vp->WorkSize.y * (1.0f - g_safe[3]));
+}
+
 /* --- themes ---------------------------------------------------------------
  *
  * A theme is the thirteen neutral and accent tokens above, plus the three
@@ -156,6 +183,20 @@ static const ZsTheme g_themes[] = {
       COL(0xF2,0xF2,0xF4), COL(0xA0,0xA0,0xAC), COL(0x6E,0x6E,0x7A), COL(0x7D,0xD3,0xFC), COL(0xF4,0x72,0xB6),
       COL(0x12,0x12,0x16), COL(0x0F,0x0F,0x12), COL(0x2A,0x2A,0x32),
       COL(0x10,0xB9,0x81), COL(0xF5,0x9E,0x0B), COL(0xEF,0x44,0x44), COL(0x0A,0x0D,0x14), false },
+    /* Material 3's dark and light baselines in the Google blue a Pixel uses
+     * (surface, the surface containers, outline and outline-variant,
+     * on-surface and on-surface-variant, primary, tertiary, error). The
+     * default on Android; selectable everywhere. */
+    { "Pixel", "Material You, dark - the Android default",
+      COL(0x13,0x13,0x14), COL(0x1E,0x1F,0x20), COL(0x28,0x2A,0x2C), COL(0x44,0x47,0x46), COL(0x33,0x35,0x37),
+      COL(0xE3,0xE3,0xE3), COL(0xC4,0xC7,0xC5), COL(0x8E,0x91,0x8F), COL(0xA8,0xC7,0xFA), COL(0xF7,0xB6,0xD2),
+      COL(0x1B,0x1C,0x1D), COL(0x0E,0x0E,0x0F), COL(0x00,0x4A,0x77),
+      COL(0x6D,0xD5,0x8C), COL(0xFD,0xD6,0x63), COL(0xF2,0xB8,0xB5), COL(0x06,0x2E,0x6F), false },
+    { "Pixel Light", "Material You, light",
+      COL(0xF8,0xFA,0xFD), COL(0xFF,0xFF,0xFF), COL(0xE9,0xEE,0xF6), COL(0xC4,0xC7,0xC5), COL(0xDD,0xE3,0xEA),
+      COL(0x1F,0x1F,0x1F), COL(0x44,0x47,0x46), COL(0x74,0x77,0x75), COL(0x0B,0x57,0xD0), COL(0xA8,0x32,0x6F),
+      COL(0xFF,0xFF,0xFF), COL(0xF0,0xF4,0xF9), COL(0xC2,0xE7,0xFF),
+      COL(0x14,0x6C,0x2E), COL(0x99,0x5F,0x00), COL(0xB3,0x26,0x1E), COL(0xFF,0xFF,0xFF), true },
 };
 static const int ZS_THEME_COUNT = (int)(sizeof(g_themes) / sizeof(g_themes[0]));
 static int g_theme = 0;
@@ -212,6 +253,7 @@ static void theme_load_initial(void) {
             idx = theme_find(buf);
         }
     }
+    if (idx < 0 && g_default_theme) idx = theme_find(g_default_theme);   /* the profile's, e.g. Pixel */
     theme_set(idx < 0 ? 0 : idx, false);
 }
 
@@ -241,6 +283,35 @@ static void apply_zonistation_style() {
     s.ScrollbarSize     = 12.0f;
     s.WindowMenuButtonPosition = ImGuiDir_None;
     s.DockingSeparatorSize = 8.0f;   /* the gap between two panels: they read as separate cards */
+
+    if (g_touch) {
+        /* Material 3's shape scale and a 48 dp target: extra-large (28) for
+         * sheets and dialogs, large (16) for cards, full rounding for 40 dp
+         * buttons, which FramePadding gives with a 16 dp face, plus the 4 dp
+         * TouchExtraPadding on each side. Tonal surfaces carry the hierarchy,
+         * so there are no outlines. A thin scrollbar is only a position
+         * indicator: lists are scrolled by dragging (touch_drag_scroll). */
+        s.WindowRounding    = 28.0f;
+        s.ChildRounding     = 16.0f;
+        s.FrameRounding     = 20.0f;
+        s.PopupRounding     = 28.0f;
+        s.GrabRounding      = 12.0f;
+        s.TabRounding       = 20.0f;
+        s.ScrollbarRounding = 4.0f;
+        s.WindowBorderSize  = 0.0f;
+        s.ChildBorderSize   = 0.0f;
+        s.FrameBorderSize   = 0.0f;
+        s.TabBorderSize     = 0.0f;
+        s.PopupBorderSize   = 0.0f;
+        s.WindowPadding     = ImVec2(16, 16);
+        s.FramePadding      = ImVec2(16, 12);
+        s.ItemSpacing       = ImVec2(12, 12);
+        s.ItemInnerSpacing  = ImVec2(10, 8);
+        s.CellPadding       = ImVec2(10, 8);
+        s.GrabMinSize       = 24.0f;
+        s.ScrollbarSize     = 6.0f;
+        s.TouchExtraPadding = ImVec2(4, 4);
+    }
 
     apply_theme_colors();
 }
@@ -328,9 +399,13 @@ static void micro_label(const char* text) {
  * that AutoHideTabBar leaves in the corner. The log windows do not use this; they
  * share a node and keep their tabs. */
 static bool ws_begin(const char* name, bool* open = nullptr, ImGuiWindowFlags flags = 0) {
-    ImGuiWindowClass card_class;
-    card_class.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoTabBar;
-    ImGui::SetNextWindowClass(&card_class);
+    /* On a phone the mode's panels share one node and the tabs are how one
+     * moves between them (rebuild_layout), so they keep their tab bar. */
+    if (!g_touch) {
+        ImGuiWindowClass card_class;
+        card_class.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoTabBar;
+        ImGui::SetNextWindowClass(&card_class);
+    }
     return ImGui::Begin(name, open, flags);
 }
 
@@ -4083,7 +4158,7 @@ static void rebuild_layout(ImGuiID dockspace_id) {
     /* The log dock exists only while it is open (see the log strip): it is empty at
      * INFO most of the time and took a quarter of the screen. */
     ImGuiID bottom = 0;
-    if (g_log_dock_open) bottom = ImGui::DockBuilderSplitNode(root, ImGuiDir_Down, 0.22f, nullptr, &root);
+    if (g_log_dock_open && !g_touch) bottom = ImGui::DockBuilderSplitNode(root, ImGuiDir_Down, 0.22f, nullptr, &root);
 
     // Windows this mode wants in body (stage) and inspector.
     const char* body = nullptr;   // main mode window under the screen
@@ -4103,6 +4178,23 @@ static void rebuild_layout(ImGuiID dockspace_id) {
         case MODE_VRAM:     body = "VRAM Viewer"; break;
         case MODE_HOST:     body = "Host HW";     insp = "Inspector"; break;
         case MODE_SCRIPT:   body = "Lua Console"; insp = "Inspector"; break;
+    }
+
+    if (g_touch) {
+        /* A phone: one panel at a time, full screen, the mode's panels as tabs
+         * across the top (Material's primary tabs) - the work first, then the
+         * picture, then the inspectors and the logs. Splitting a 411 dp tall
+         * screen three ways leaves no panel usable. */
+        if (g_mode == MODE_PIPELINE) { body = "Pipeline"; insp = "Inspector"; }
+        if (body) ImGui::DockBuilderDockWindow(body, root);
+        ImGui::DockBuilderDockWindow("PS1 Display", root);
+        if (insp)  ImGui::DockBuilderDockWindow(insp, root);
+        if (insp2) ImGui::DockBuilderDockWindow(insp2, root);
+        if (g_log_dock_open)
+            for (auto& comp : g_log_components)
+                ImGui::DockBuilderDockWindow(comp.name, root);
+        ImGui::DockBuilderFinish(dockspace_id);
+        return;
     }
 
     ImGuiID inspector = 0;
@@ -4299,6 +4391,12 @@ extern "C" void debug_ui_init(SDL_Window* window, void* gl_context, int backend)
         else if (strcmp(want, "gameplay") == 0 || strcmp(want, "game") == 0) g_shell = SHELL_GAMEPLAY;
     }
 
+    ui_profile_refresh();
+    if (g_touch) {
+        /* A finger dragging a panel's content is scrolling it, not moving or
+         * undocking the panel (touch_drag_scroll). */
+        io.ConfigWindowsMoveFromTitleBarOnly = true;
+    }
     theme_load_initial();
     apply_zonistation_style();
     ImGui::GetStyle().ScaleAllSizes(ui_scale);
@@ -4405,6 +4503,60 @@ static bool g_ws_quit_confirm = false;
 
 struct GpNav { bool up, down, left, right, ok, back; };
 static GpNav g_nav = { false, false, false, false, false, false };
+
+/* On a touch screen the focus ring belongs to the keyboard or a pad: it shows
+ * once one of them has moved the selection and goes again at the next tap. */
+static bool g_nav_seen = false;
+static void gp_nav_note(void) {
+    if (g_nav.up || g_nav.down || g_nav.left || g_nav.right || g_nav.ok || g_nav.back) g_nav_seen = true;
+    if (ImGui::IsMouseClicked(0)) g_nav_seen = false;
+}
+static bool gp_show_focus(void) { return !g_touch || g_nav_seen; }
+
+/* The shell's own button a finger went down on (gp_btn, the menu's rows): a
+ * drag that starts there scrolls instead of pressing it. */
+static ImGuiID g_touch_btn_id = 0;
+
+/* Drag to scroll, with a fling, as an Android list does. ImGui scrolls with a
+ * wheel or a scrollbar; on a touch screen the content itself is dragged. A drag
+ * that starts on nothing or on one of the shell's buttons scrolls the nearest
+ * window under the finger that can scroll, and the button press is cancelled so
+ * lifting the finger does not click it. Sliders, text fields and the like keep
+ * their drag. Called once a frame, before Render; nothing on the desktop. */
+static void touch_drag_scroll(void) {
+    if (!g_touch) return;
+    ImGuiContext& g = *GImGui;
+    const ImGuiIO& io = ImGui::GetIO();
+    static ImGuiWindow* s_win = nullptr;
+    static float s_vel = 0.0f;
+    static bool  s_drag = false;
+    if (ImGui::IsMouseDown(0)) {
+        if (!s_drag) {
+            s_vel = 0.0f;
+            if (!ImGui::IsMouseDragging(0, 8.0f * g_ui_scale)) return;
+            if (g.ActiveId != 0 && g.ActiveId != g_touch_btn_id) return;
+            ImGuiWindow* w = g.HoveredWindow;
+            while (w && w->ScrollMax.y <= 0.0f && (w->Flags & ImGuiWindowFlags_ChildWindow)) w = w->ParentWindow;
+            if (!w || w->ScrollMax.y <= 0.0f) return;
+            s_win  = w;
+            s_drag = true;
+            if (g.ActiveId) ImGui::ClearActiveID();
+        }
+        const float dy = io.MouseDelta.y;
+        ImGui::SetScrollY(s_win, s_win->Scroll.y - dy);
+        s_vel = 0.6f * s_vel + 0.4f * -dy;
+    } else {
+        s_drag = false;
+        g_touch_btn_id = 0;
+        if (s_win && fabsf(s_vel) > 0.3f) {
+            ImGui::SetScrollY(s_win, s_win->Scroll.y + s_vel);
+            s_vel *= 0.94f;
+        } else {
+            s_win = nullptr;
+            s_vel = 0.0f;
+        }
+    }
+}
 
 static ImU32 gp_col(ImVec4 c, float a) { c.w *= a; return ImGui::GetColorU32(c); }
 
@@ -4885,8 +5037,8 @@ static void gp_draw_hud(Interconnect* inter, float alpha) {
         dl->AddText(mono, ms, ImVec2(q0.x + 24.0f * s, q0.y + (ph3 - ms) * 0.5f), gp_col(GLASS_TEXT, alpha), pname);
     }
 
-    /* --- what the keys do --- */
-    if (!g_gp_menu_open) {
+    /* --- what the keys do (a touch screen has none to list) --- */
+    if (!g_gp_menu_open && !g_touch) {
         static const char* const keys[8]   = { "Esc", "F5", "F8", "F6 F7", "F10", "F11", "F2", "~" };
         static const char* const labels[8] = { "Menu", "Save", "Load", "Slot", "Pause", "Full", "HUD", "Debug" };
         if (bars) {   /* a column in the right bar */
@@ -4927,7 +5079,7 @@ static void gp_draw_paused(void) {
     dl->AddRectFilled(ImVec2(bx, by + 1.0f * s), ImVec2(bx + 4.0f * s, by + fs - 1.0f * s), gp_col(ZS_WARN, 1.0f), 2.0f * s);
     dl->AddRectFilled(ImVec2(bx + 9.0f * s, by + 1.0f * s), ImVec2(bx + 13.0f * s, by + fs - 1.0f * s), gp_col(ZS_WARN, 1.0f), 2.0f * s);
     dl->AddText(h1, fs, ImVec2(bx + 24.0f * s, by), gp_col(GLASS_TEXT, 1.0f), t);
-    gp_keycap(dl, ImVec2(bx + 38.0f * s + tw, by + 1.0f * s), "F10", "Resume", 1.0f);
+    if (!g_touch) gp_keycap(dl, ImVec2(bx + 38.0f * s + tw, by + 1.0f * s), "F10", "Resume", 1.0f);
 }
 
 static void gp_draw_toasts(void) {
@@ -5091,9 +5243,14 @@ static bool gp_btn(const char* label, const char* sub, ImVec2 size, bool disable
     ImGui::PushID(idx);
     bool clicked = ImGui::InvisibleButton("##gpb", size);
     bool hov = ImGui::IsItemHovered();
+    if (ImGui::IsItemActivated()) g_touch_btn_id = ImGui::GetItemID();
+    const bool pressed_now = ImGui::IsItemActive();
     ImGui::PopID();
-    if (hov && gp_mouse_moved()) { g_gp_focus = 1; g_gp_pane_idx = idx; }
+    /* A pointer selects by moving over a control; a finger has no hover. */
+    if (!g_touch && hov && gp_mouse_moved()) { g_gp_focus = 1; g_gp_pane_idx = idx; }
+    if (g_touch && clicked) { g_gp_focus = 1; g_gp_pane_idx = idx; }
     bool focused = (g_gp_focus == 1 && g_gp_pane_idx == idx);
+    const bool ring_shown = focused && gp_show_focus();
     /* A pane taller than the window scrolls, and the arrow keys or the D-pad
      * can move to a control below its edge: bring that one into view. */
     if (focused && g_gp_scroll_focus) {
@@ -5107,7 +5264,10 @@ static bool gp_btn(const char* label, const char* sub, ImVec2 size, bool disable
      * control that cannot act right now (a device that needs a restart) is drawn
      * quieter but stays legible: its sub line says why. */
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float rr = 11.0f * s;
+    /* Touch: a one-line control is a fully rounded Material button, a taller
+     * one (a list row, a slot tile) a 16 dp card. */
+    const float rr = !g_touch ? 11.0f * s
+                   : (pic_h <= 0.0f && size.y <= 52.0f * s) ? size.y * 0.5f : 16.0f * s;
     const float a  = disabled && !on ? 0.72f : 1.0f;
     const bool ring = on && pic_h > 0.0f;   /* a tile with a picture is marked by an outline: a filled one is too loud */
     if (ring) {
@@ -5115,11 +5275,15 @@ static bool gp_btn(const char* label, const char* sub, ImVec2 size, bool disable
         dl->AddRect(p0, p1, gp_col(accent, 1.0f), rr, 0, 2.2f * s);
     } else if (on) {
         dl->AddRectFilled(p0, p1, gp_col(accent, focused ? 1.0f : 0.94f), rr);
+    } else if (g_touch) {
+        /* Tonal, no outline; the press is Material's state layer. */
+        dl->AddRectFilled(p0, p1, gp_col(ZS_PANEL2, 1.0f), rr);
+        if (pressed_now) dl->AddRectFilled(p0, p1, gp_col(ZS_TEXT, 0.10f), rr);
     } else {
         dl->AddRectFilled(p0, p1, gp_col(focused ? zs_mix(ZS_PANEL2, ZS_LINE, 0.35f) : ZS_PANEL2, 1.0f), rr);
         dl->AddRect(p0, p1, gp_col(ZS_LINE, 1.0f), rr);
     }
-    if (focused)
+    if (ring_shown)
         dl->AddRect(ImVec2(p0.x - 2.0f * s, p0.y - 2.0f * s), ImVec2(p1.x + 2.0f * s, p1.y + 2.0f * s),
                     gp_col(on ? ZS_TEXT : accent, 0.95f), rr + 2.0f * s, 0, 2.0f * s);
 
@@ -5127,7 +5291,8 @@ static bool gp_btn(const char* label, const char* sub, ImVec2 size, bool disable
     ImFont* m = g_font_mono ? g_font_mono : f;
     float fs = f->LegacySize, ss = m->LegacySize * 0.88f;
     float th = fs + ((sub && sub[0]) ? ss + 3.0f * s : 0.0f);
-    float tx = p0.x + 16.0f * s, ty = p0.y + (size.y - th) * 0.5f;
+    /* one inset for pills and cards on touch, so a column of both lines up */
+    float tx = p0.x + (g_touch ? 20.0f : 16.0f) * s, ty = p0.y + (size.y - th) * 0.5f;
     if (pic_h > 0.0f) {
         ImVec2 t0 = ImVec2(p0.x + 5.0f * s, p0.y + 5.0f * s), t1 = ImVec2(p1.x - 5.0f * s, p0.y + pic_h);
         if (pic && pic->Status != ImTextureStatus_WantCreate && pic->TexID != ImTextureID_Invalid) {
@@ -5167,8 +5332,10 @@ static void gp_draw_slots(bool save_mode) {
     float s = g_ui_scale;
     g_gp_pane_cols = 2;
     gp_pane_text(save_mode
-        ? "Writes the whole machine: CPU, RAM, VRAM, SPU RAM, the drive. F5 and F8 use the "
-          "highlighted slot; F6 and F7 change it. Overwriting asks twice."
+        ? (g_touch ? "Writes the whole machine: CPU, RAM, VRAM, SPU RAM, the drive. Tap a slot; "
+                     "overwriting asks twice."
+                   : "Writes the whole machine: CPU, RAM, VRAM, SPU RAM, the drive. F5 and F8 use the "
+                     "highlighted slot; F6 and F7 change it. Overwriting asks twice.")
         : "Loading replaces the running session, so it asks twice. States written by an older "
           "format are refused rather than loaded.");
 
@@ -5189,7 +5356,7 @@ static void gp_draw_slots(bool save_mode) {
         bool exists = gp_slot_info(i, info, sizeof(info));
         bool armed  = (g_gp_arm_kind == (save_mode ? 1 : 2)) && g_gp_arm_slot == i;
         char label[48];
-        snprintf(label, sizeof(label), "Slot %d%s", i, i == g_gp_slot ? "   F5 / F8" : "");
+        snprintf(label, sizeof(label), "Slot %d%s", i, (i == g_gp_slot && !g_touch) ? "   F5 / F8" : "");
         const char* sub = armed ? (save_mode ? "Press again to overwrite" : "Press again to load")
                                 : (exists ? info : "empty");
         g_btn_pic_h   = pic_h;
@@ -5222,6 +5389,16 @@ static float g_gp_sheet_t = 0.0f;
 static float gp_sheet_width(void) {
     const float s = g_ui_scale;
     ImGuiViewport* vp = ImGui::GetMainViewport();
+    if (g_touch) {
+        /* A phone held sideways: a Material side sheet wide enough for the
+         * navigation column and a pane, the picture keeping the rest. It runs
+         * to the window's edge; its content stays inside the safe area. */
+        float w = vp->WorkSize.x * 0.64f;
+        if (w < 520.0f * s) w = 520.0f * s;
+        if (w > 760.0f * s) w = 760.0f * s;
+        if (w > vp->WorkSize.x * 0.94f) w = vp->WorkSize.x * 0.94f;
+        return w;
+    }
     float w = vp->WorkSize.x * 0.36f;
     if (w < 560.0f * s) w = 560.0f * s;
     if (w > 700.0f * s) w = 700.0f * s;
@@ -5422,10 +5599,10 @@ static void gp_video_settings(Interconnect* inter, bool start_screen) {
     ImGui::Dummy(ImVec2(0, 6.0f * s));
 
     micro_label("Screen");
-    if (gp_btn("Fullscreen", "F11 or Alt+Enter", ImVec2(0, 46.0f * s), false, false, ZS_DATA))
+    if (gp_btn("Fullscreen", g_touch ? "" : "F11 or Alt+Enter", ImVec2(0, 46.0f * s), false, false, ZS_DATA))
         g_req_fullscreen = true;
     snprintf(buf, sizeof(buf), "Overlay: %s", g_gp_hud_names[g_gp_hud_mode]);
-    if (gp_btn(buf, "F2 cycles auto-hide, always on, off", ImVec2(0, 46.0f * s), false, false, ZS_DATA))
+    if (gp_btn(buf, g_touch ? "auto-hide, always on, off" : "F2 cycles auto-hide, always on, off", ImVec2(0, 46.0f * s), false, false, ZS_DATA))
         { g_gp_hud_mode = (g_gp_hud_mode + 1) % GP_HUD_COUNT; video_settings_save(); }
     if (gp_btn(g_gp_graph ? "Frame-time graph: on" : "Frame-time graph: off",
                "one bar per field against the budget", ImVec2(0, 46.0f * s), false, g_gp_graph, ZS_DATA))
@@ -5441,15 +5618,16 @@ static void gp_video_settings(Interconnect* inter, bool start_screen) {
 static void gp_draw_menu(Cpu* cpu, Interconnect* inter) {
     (void)cpu;
     float s = g_ui_scale;
-    ImGuiViewport* vp = ImGui::GetMainViewport();
     ImFont* h1   = g_font_h1 ? g_font_h1 : ImGui::GetFont();
     ImFont* mono = g_font_mono ? g_font_mono : ImGui::GetFont();
     ImFont* ui   = g_font_ui ? g_font_ui : ImGui::GetFont();
 
     const float full = gp_sheet_width();
     const float ease = 1.0f - powf(1.0f - g_gp_sheet_t, 3.0f);
-    ImVec2 size = ImVec2(full, vp->WorkSize.y);
-    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - full * ease, vp->WorkPos.y));
+    ImVec2 sa0, sa1;
+    safe_work_rect(&sa0, &sa1);   /* the whole viewport on the desktop */
+    ImVec2 size = ImVec2(full, sa1.y - sa0.y);
+    ImGui::SetNextWindowPos(ImVec2(sa1.x - full * ease, sa0.y));
     ImGui::SetNextWindowSize(size);
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -5467,11 +5645,13 @@ static void gp_draw_menu(Cpu* cpu, Interconnect* inter) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 w0 = ImGui::GetWindowPos();
     ImVec2 w1 = ImVec2(w0.x + size.x, w0.y + size.y);
-    float hh = 84.0f * s, fh = 46.0f * s;
+    /* Touch: a Material small top app bar (64 dp) and no footer, since there
+     * are no keys to name. */
+    float hh = (g_touch ? 64.0f : 84.0f) * s, fh = g_touch ? 0.0f : 46.0f * s;
     bool pal = inter && inter->gpu.vmode == Pal;
     char buf[192];
 
-    dl->AddLine(ImVec2(w0.x, w0.y), ImVec2(w0.x, w1.y), gp_col(ZS_LINE, 1.0f));
+    if (!g_touch) dl->AddLine(ImVec2(w0.x, w0.y), ImVec2(w0.x, w1.y), gp_col(ZS_LINE, 1.0f));
 
     /* Header: the emblem, what is running, and the state of the machine. */
     draw_zs_emblem(dl, ImVec2(w0.x + 22.0f * s + 20.0f * s, w0.y + hh * 0.5f), 20.0f * s, 1.0f);
@@ -5489,9 +5669,10 @@ static void gp_draw_menu(Cpu* cpu, Interconnect* inter) {
         char shown[200];
         fit_text(h1, ts, title, c0.x - 14.0f * s - tx, shown, sizeof(shown));
         dl->PushClipRect(ImVec2(tx, w0.y), ImVec2(c0.x - 10.0f * s, w0.y + hh), true);
-        dl->AddText(h1, ts, ImVec2(tx, w0.y + 17.0f * s), gp_col(ZS_TEXT, 1.0f), shown);
+        const float ty = g_touch ? w0.y + (hh - ts - mono->LegacySize * 0.9f - 4.0f * s) * 0.5f : w0.y + 17.0f * s;
+        dl->AddText(h1, ts, ImVec2(tx, ty), gp_col(ZS_TEXT, 1.0f), shown);
         snprintf(buf, sizeof(buf), "%s   %s", pal ? "PAL" : "NTSC", g_bios_name);
-        dl->AddText(mono, mono->LegacySize * 0.9f, ImVec2(tx, w0.y + 21.0f * s + ts), gp_col(ZS_MUTED, 1.0f), buf);
+        dl->AddText(mono, mono->LegacySize * 0.9f, ImVec2(tx, ty + 4.0f * s + ts), gp_col(ZS_MUTED, 1.0f), buf);
         dl->PopClipRect();
 
         dl->AddRectFilled(c0, c1, gp_col(ZS_WARN, 0.14f), ph * 0.5f);
@@ -5499,11 +5680,11 @@ static void gp_draw_menu(Cpu* cpu, Interconnect* inter) {
         dl->AddCircleFilled(ImVec2(c0.x + 14.0f * s, c0.y + ph * 0.5f), 3.6f * s, gp_col(ZS_WARN, 1.0f), 12);
         dl->AddText(mono, ss, ImVec2(c0.x + 24.0f * s, c0.y + (ph - ss) * 0.5f), gp_col(ZS_WARN, 1.0f), st);
     }
-    dl->AddLine(ImVec2(w0.x, w0.y + hh), ImVec2(w1.x, w0.y + hh), gp_col(ZS_LINE, 1.0f));
+    if (!g_touch) dl->AddLine(ImVec2(w0.x, w0.y + hh), ImVec2(w1.x, w0.y + hh), gp_col(ZS_LINE, 1.0f));
 
     /* --- the list --- */
     bool list_ok = (g_gp_focus == 0 && g_nav.ok);
-    float list_w = 228.0f * s;
+    float list_w = (g_touch ? 212.0f : 228.0f) * s;
     float body_h = size.y - hh - fh;
     ImGui::SetCursorScreenPos(ImVec2(w0.x, w0.y + hh + 1.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * s, 14.0f * s));
@@ -5518,7 +5699,10 @@ static void gp_draw_menu(Cpu* cpu, Interconnect* inter) {
         /* The row pitch is the style's own item spacing, read here: the 3 px pushed
          * around BeginChild above is gone by the time the rows are laid out, and a
          * pill moved by a guessed pitch drifts further from its row at every step. */
-        const float rh = 42.0f * s, rgap = ImGui::GetStyle().ItemSpacing.y;
+        /* Touch: 48 dp rows 4 dp apart, so the eight entries need the least room
+         * a finger allows; a landscape phone still scrolls the last ones in. */
+        if (g_touch) ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 4.0f * s));
+        const float rh = (g_touch ? 48.0f : 42.0f) * s, rgap = ImGui::GetStyle().ItemSpacing.y;
         const ImVec2 origin = ImGui::GetCursorScreenPos();
         const float  rw = ImGui::GetContentRegionAvail().x;
 
@@ -5533,15 +5717,19 @@ static void gp_draw_menu(Cpu* cpu, Interconnect* inter) {
             const float k = (g_gp_focus == 0) ? 1.0f : 0.5f;
             ImVec2 q0 = ImVec2(origin.x, origin.y + s_pill * (rh + rgap));
             ImVec2 q1 = ImVec2(q0.x + rw, q0.y + rh);
-            ldl->AddRectFilled(q0, q1, gp_col(acc, 0.17f * k), 12.0f * s);
-            if (g_gp_focus == 0) ldl->AddRect(q0, q1, gp_col(acc, 0.6f), 12.0f * s, 0, 1.2f * s);
+            /* Touch: Material's navigation-drawer indicator, a full pill in the
+             * secondary container tone. */
+            const float pr = g_touch ? rh * 0.5f : 12.0f * s;
+            ldl->AddRectFilled(q0, q1, g_touch && !danger ? gp_col(ZS_MODE_ON, 1.0f) : gp_col(acc, 0.17f * k), pr);
+            if (g_gp_focus == 0 && gp_show_focus()) ldl->AddRect(q0, q1, gp_col(acc, 0.6f), pr, 0, 1.2f * s);
         }
         for (int i = 0; i < GP_ITEM_COUNT; i++) {
             ImVec2 p0 = ImGui::GetCursorScreenPos();
             ImVec2 p1 = ImVec2(p0.x + rw, p0.y + rh);
             ImGui::PushID(i);
             bool click = ImGui::InvisibleButton("##it", ImVec2(rw, rh));
-            bool hov = ImGui::IsItemHovered();
+            bool hov = ImGui::IsItemHovered() && !g_touch;
+            if (ImGui::IsItemActivated()) g_touch_btn_id = ImGui::GetItemID();
             ImGui::PopID();
             /* The pointer selects only when it moves: a cursor left resting on
              * the list must not fight the arrow keys. */
@@ -5560,7 +5748,7 @@ static void gp_draw_menu(Cpu* cpu, Interconnect* inter) {
             float fs = ui->LegacySize;
             ldl->AddText(ui, fs, ImVec2(p0.x + 46.0f * s, p0.y + (rh - fs) * 0.5f),
                          gp_col(sel ? (danger ? ZS_CRIT : ZS_TEXT) : ZS_MUTED, 1.0f), g_gp_items[i].label);
-            if (g_gp_items[i].key[0]) {
+            if (g_gp_items[i].key[0] && !g_touch) {
                 float ks = mono->LegacySize * 0.84f;
                 float kw = mono->CalcTextSizeA(ks, FLT_MAX, 0.0f, g_gp_items[i].key).x + 12.0f * s;
                 ImVec2 k0 = ImVec2(p1.x - kw - 10.0f * s, p0.y + (rh - ks - 8.0f * s) * 0.5f);
@@ -5569,9 +5757,11 @@ static void gp_draw_menu(Cpu* cpu, Interconnect* inter) {
                 ldl->AddText(mono, ks, ImVec2(k0.x + 6.0f * s, k0.y + 4.0f * s), gp_col(ZS_FAINT, 1.0f), g_gp_items[i].key);
             }
         }
+        if (g_touch) ImGui::PopStyleVar();
     }
     ImGui::EndChild();
-    dl->AddLine(ImVec2(w0.x + list_w, w0.y + hh), ImVec2(w0.x + list_w, w1.y - fh), gp_col(ZS_LINE_SOFT, 1.0f));
+    if (!g_touch)
+        dl->AddLine(ImVec2(w0.x + list_w, w0.y + hh), ImVec2(w0.x + list_w, w1.y - fh), gp_col(ZS_LINE_SOFT, 1.0f));
 
     /* --- the pane --- */
     ImGui::SetCursorScreenPos(ImVec2(w0.x + list_w + 1.0f, w0.y + hh + 1.0f));
@@ -5653,9 +5843,14 @@ static void gp_draw_menu(Cpu* cpu, Interconnect* inter) {
                 gp_close_menu();
             }
             ImGui::Dummy(ImVec2(0, 8.0f * s));
-            gp_pane_text("Digital is the boot mode, as on hardware. F12 or the DS4 touchpad click "
-                         "is the Analog button. In this menu the pad navigates: D-pad to move, "
-                         "Cross to confirm, Circle to go back; Select + Start opens it from a game.");
+            gp_pane_text(g_touch
+                ? "Digital is the boot mode, as on hardware; the modes above stand in for the Analog "
+                  "button. A controller works too: in this menu its D-pad moves, Cross confirms, "
+                  "Circle goes back, and Select + Start opens it from a game."
+                : "Digital is the boot mode, as on hardware. F12 or the DS4 touchpad click "
+                  "is the Analog button. In this menu the pad navigates: D-pad to move, "
+                  "Cross to confirm, Circle to go back; Select + Start opens it from a game.");
+            android_ui_touch_settings();   /* the touch pad's own settings; nothing off Android */
             break;
         }
         case GP_VIDEO:
@@ -5719,8 +5914,8 @@ static void gp_draw_menu(Cpu* cpu, Interconnect* inter) {
     ImGui::EndChild();
 
     /* --- footer: the same six inputs, named for both devices --- */
-    dl->AddLine(ImVec2(w0.x, w1.y - fh), ImVec2(w1.x, w1.y - fh), gp_col(ZS_LINE, 1.0f));
-    {
+    if (!g_touch) {
+        dl->AddLine(ImVec2(w0.x, w1.y - fh), ImVec2(w1.x, w1.y - fh), gp_col(ZS_LINE, 1.0f));
         g_kc_panel = true;
         ImVec2 p = ImVec2(w0.x + 20.0f * s, w1.y - fh + (fh - (mono->LegacySize * 0.92f + 8.0f * s)) * 0.5f);
         p.x = gp_keycap(dl, p, "Arrows", "Move", 1.0f);
@@ -5830,6 +6025,7 @@ static void gp_handle_keys(Interconnect* inter) {
     g_nav.ok    = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
                   (pressed & PAD_CROSS);
     g_nav.back  = ImGui::IsKeyPressed(ImGuiKey_Backspace, false) || (pressed & PAD_CIRCLE);
+    gp_nav_note();
     if (pressed & PAD_START) { gp_close_menu(); memset(&g_nav, 0, sizeof(g_nav)); }
     gp_note_input();
 }
@@ -5881,8 +6077,10 @@ static void draw_gameplay_shell(Cpu* cpu, Interconnect* inter) {
     /* The overlay comes back for the pointer and for the shell's own keys, and
      * fades after a few idle seconds. Game keys do not wake it: someone playing
      * on the keyboard would otherwise never see it go. */
+    /* Not on a touch screen: there every thumb on the touch pad moves the
+     * pointer, and the overlay would never fade while playing. */
     ImVec2 mouse = ImGui::GetIO().MousePos;
-    if (fabsf(mouse.x - g_gp_last_mouse.x) > 1.0f || fabsf(mouse.y - g_gp_last_mouse.y) > 1.0f) {
+    if (!g_touch && (fabsf(mouse.x - g_gp_last_mouse.x) > 1.0f || fabsf(mouse.y - g_gp_last_mouse.y) > 1.0f)) {
         g_gp_last_mouse = mouse;
         gp_note_input();
     }
@@ -6233,6 +6431,7 @@ static void ln_handle_input(void) {
     g_nav.ok    = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
                   (pressed & PAD_CROSS);
     g_nav.back  = ImGui::IsKeyPressed(ImGuiKey_Backspace, false) || (pressed & PAD_CIRCLE);
+    gp_nav_note();
     if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) g_req_fullscreen = true;
     if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
         ln_rescan();
@@ -6263,34 +6462,84 @@ static void ln_draw(void) {
     ImGui::PopStyleVar(3);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 w0 = vp->WorkPos;
-    const ImVec2 w1 = ImVec2(w0.x + vp->WorkSize.x, w0.y + vp->WorkSize.y);
-    const float hh = 104.0f * s, fh = 52.0f * s, margin = 40.0f * s;
+    /* The ground fills the whole window; the content keeps out of the display
+     * cutout and the gesture bar (the whole viewport on the desktop). A touch
+     * screen has no keys to list, so it has no footer, and a narrower header. */
+    ImVec2 w0, w1;
+    safe_work_rect(&w0, &w1);
+    const float hh = (g_touch ? 76.0f : 104.0f) * s, fh = g_touch ? 0.0f : 52.0f * s;
+    const float margin = (g_touch ? 24.0f : 40.0f) * s;
+    const int nb = (int)g_ln_bios.size();
 
     /* --- header: the emblem, the name, and what this window is running on --- */
-    dl->AddRectFilled(w0, ImVec2(w1.x, w0.y + hh), gp_col(ZS_PANEL, 1.0f));
-    dl->AddLine(ImVec2(w0.x, w0.y + hh), ImVec2(w1.x, w0.y + hh), gp_col(ZS_LINE, 1.0f));
-    draw_zs_emblem(dl, ImVec2(w0.x + margin + 28.0f * s, w0.y + hh * 0.5f), 28.0f * s, 1.0f);
+    if (g_touch) {
+        /* Material: a tonal top bar, no rule under it, painted under the status bar too. */
+        dl->AddRectFilled(vp->WorkPos, ImVec2(vp->WorkPos.x + vp->WorkSize.x, w0.y + hh), gp_col(ZS_PANEL, 1.0f));
+    } else {
+        dl->AddRectFilled(w0, ImVec2(w1.x, w0.y + hh), gp_col(ZS_PANEL, 1.0f));
+        dl->AddLine(ImVec2(w0.x, w0.y + hh), ImVec2(w1.x, w0.y + hh), gp_col(ZS_LINE, 1.0f));
+    }
+    const float er = (g_touch ? 22.0f : 28.0f) * s;
+    draw_zs_emblem(dl, ImVec2(w0.x + margin + er, w0.y + hh * 0.5f), er, 1.0f);
+    float head_r = w1.x - margin;   /* where the header's text has to stop */
+    if (g_touch) {
+        /* No F5 on a phone: the folders are read again from a pill in the bar. */
+        ImFont* f = g_font_ui ? g_font_ui : ImGui::GetFont();
+        const char* t = "Refresh";
+        const float th = f->LegacySize, tw = f->CalcTextSizeA(th, FLT_MAX, 0.0f, t).x;
+        const ImVec2 sz = ImVec2(tw + 48.0f * s, 48.0f * s);
+        const ImVec2 b0 = ImVec2(w1.x - margin - sz.x, w0.y + (hh - sz.y) * 0.5f);
+        ImGui::SetCursorScreenPos(b0);
+        const bool hit = ImGui::InvisibleButton("##ln_refresh", sz);
+        if (ImGui::IsItemActivated()) g_touch_btn_id = ImGui::GetItemID();
+        const ImVec2 b1 = ImVec2(b0.x + sz.x, b0.y + sz.y);
+        dl->AddRectFilled(b0, b1, gp_col(ZS_DATA, ImGui::IsItemActive() ? 0.32f : 0.18f), sz.y * 0.5f);
+        dl->AddText(f, th, ImVec2(b0.x + 24.0f * s, b0.y + (sz.y - th) * 0.5f), gp_col(ZS_TEXT, 1.0f), t);
+        if (hit) {
+            ln_rescan();
+            char n[64];
+            snprintf(n, sizeof(n), "%d BIOS, %d discs", (int)g_ln_bios.size(), (int)g_ln_games.size());
+            gp_toast("Folders read again", n, ZS_DATA);
+        }
+        head_r = b0.x - 12.0f * s;
+    }
     {
-        const float tx = w0.x + margin + 72.0f * s;
-        const float ts = h1->LegacySize * 1.45f;
-        dl->AddText(h1, ts, ImVec2(tx, w0.y + 22.0f * s), gp_col(ZS_TEXT, 1.0f), "ZoniStation One");
-        char sub[160];
-        snprintf(sub, sizeof(sub), "Choose a BIOS and a disc   %s   %s",
-                 zs_platform_name(), s_gfx_backend == GFX_BACKEND_VULKAN ? "Vulkan 1.3" : "OpenGL 3.3");
-        dl->AddText(mono, mono->LegacySize * 0.95f, ImVec2(tx, w0.y + 28.0f * s + ts), gp_col(ZS_MUTED, 1.0f), sub);
+        const float tx = w0.x + margin + er * 2.0f + 16.0f * s;
+        const float ts = h1->LegacySize * (g_touch ? 1.15f : 1.45f);
+        const float ty = g_touch ? w0.y + (hh - ts - mono->LegacySize * 0.95f - 4.0f * s) * 0.5f : w0.y + 22.0f * s;
+        dl->AddText(h1, ts, ImVec2(tx, ty), gp_col(ZS_TEXT, 1.0f), "ZoniStation One");
+        char sub[200], fit[200];
+        if (g_touch)   /* the footer that named the chosen BIOS is not there */
+            snprintf(sub, sizeof(sub), "%s   %s", zs_platform_name(),
+                     (g_ln_bios_sel >= 0 && g_ln_bios_sel < nb) ? g_ln_bios[g_ln_bios_sel].name.c_str()
+                                                                 : "no BIOS chosen");
+        else
+            snprintf(sub, sizeof(sub), "Choose a BIOS and a disc   %s   %s",
+                     zs_platform_name(), s_gfx_backend == GFX_BACKEND_VULKAN ? "Vulkan 1.3" : "OpenGL 3.3");
+        const float ms = mono->LegacySize * 0.95f;
+        fit_text(mono, ms, sub, head_r - tx, fit, sizeof(fit));
+        dl->AddText(mono, ms, ImVec2(tx, ty + ts + (g_touch ? 4.0f : 6.0f) * s), gp_col(ZS_MUTED, 1.0f), fit);
     }
 
     /* --- the two columns --- */
     const float top = w0.y + hh + 22.0f * s;
     float body_h = (w1.y - fh) - top - 18.0f * s;
     if (g_ln_error[0]) body_h -= 44.0f * s;
-    const float avail_w = vp->WorkSize.x - margin * 2.0f;
+    const float avail_w = (w1.x - w0.x) - margin * 2.0f;
     float left_w = avail_w * 0.38f;
     if (left_w < 340.0f * s) left_w = 340.0f * s;
     if (left_w > 520.0f * s) left_w = 520.0f * s;
-    const float gap = 28.0f * s;
-    const float right_w = avail_w - left_w - gap;
+    const float gap = (g_touch ? 16.0f : 28.0f) * s;
+    float right_w = avail_w - left_w - gap;
+    /* A phone held upright has no room for two columns: the BIOS list goes on
+     * top and the discs under it, each scrolling by itself. */
+    const bool stacked = g_touch && avail_w < 600.0f * s;
+    float left_h = body_h, right_h = body_h;
+    if (stacked) {
+        left_w = right_w = avail_w;
+        left_h  = body_h * 0.40f;
+        right_h = body_h - left_h - gap;
+    }
 
     if (g_ln_error[0]) {
         ImVec2 e0 = ImVec2(w0.x + margin, top), e1 = ImVec2(w1.x - margin, top + 34.0f * s);
@@ -6305,20 +6554,22 @@ static void ln_draw(void) {
     g_gp_focus     = 1;
     g_gp_pane_next = 0;
     const int focus_before = g_gp_pane_idx;
-    const int nb = (int)g_ln_bios.size();
     char label[200];
     ImFont* uif = g_font_ui ? g_font_ui : ImGui::GetFont();
 
     /* Left: the BIOS images, then the dialog, then the way out. */
     ImGui::SetCursorScreenPos(ImVec2(w0.x + margin, col_top));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
-    ImGui::BeginChild("##ln_left", ImVec2(left_w, body_h), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav);
+    ImGui::BeginChild("##ln_left", ImVec2(left_w, left_h), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav);
     {
         card_header_icon("Console BIOS", ZS_DATA, draw_icon_cpu);
         const float bw = ImGui::GetContentRegionAvail().x;
         if (nb == 0)
-            gp_pane_text("No BIOS image in roms/. A PlayStation BIOS is the 512 KB ROM of a real "
-                         "console, dumped from your own; put it in roms/ and press F5, or browse for it.");
+            gp_pane_text(g_touch
+                ? "No BIOS image in roms/. A PlayStation BIOS is the 512 KB ROM of a real console, "
+                  "dumped from your own; browse for it, or copy it into roms/ and tap Refresh."
+                : "No BIOS image in roms/. A PlayStation BIOS is the 512 KB ROM of a real "
+                  "console, dumped from your own; put it in roms/ and press F5, or browse for it.");
         for (int i = 0; i < nb; i++) {
             fit_text(uif, uif->LegacySize, g_ln_bios[i].name.c_str(), bw - 32.0f * s, label, sizeof(label));
             if (gp_btn(label, g_ln_bios[i].sub.c_str(), ImVec2(bw, 60.0f * s), false, i == g_ln_bios_sel, ZS_DATA)) {
@@ -6357,8 +6608,9 @@ static void ln_draw(void) {
     g_ln_nleft = g_gp_pane_next;
 
     /* Right: no disc, every disc found, the dialog. The list scrolls. */
-    ImGui::SetCursorScreenPos(ImVec2(w0.x + margin + left_w + gap, col_top));
-    ImGui::BeginChild("##ln_right", ImVec2(right_w, body_h), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav);
+    ImGui::SetCursorScreenPos(stacked ? ImVec2(w0.x + margin, col_top + left_h + gap)
+                                      : ImVec2(w0.x + margin + left_w + gap, col_top));
+    ImGui::BeginChild("##ln_right", ImVec2(right_w, right_h), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav);
     if (g_ln_settings) {
         card_header_icon("Settings", ZS_DATA, draw_icon_screen);
         if (gp_btn("Back to the discs", "the settings are kept as they are", ImVec2(0, 46.0f * s),
@@ -6395,8 +6647,11 @@ static void ln_draw(void) {
             }
         }
         if (g_ln_games.empty())
-            gp_pane_text("No disc image in games/ or roms/. Put .bin, .bin.ecm or .cue files there and "
-                         "press F5, or browse for one. A LibCrypt disc also needs its .sbi beside it.");
+            gp_pane_text(g_touch
+                ? "No disc image in games/ or roms/. Browse for one, or copy .bin, .bin.ecm or .cue files "
+                  "there and tap Refresh. A LibCrypt disc also needs its .sbi beside it."
+                : "No disc image in games/ or roms/. Put .bin, .bin.ecm or .cue files there and "
+                  "press F5, or browse for one. A LibCrypt disc also needs its .sbi beside it.");
         ImGui::Dummy(ImVec2(0, 6.0f * s));
         const int idx = g_gp_pane_next;
         if (gp_btn("Browse for a disc image...", ".bin, .bin.ecm or .cue", ImVec2(bw, 52.0f * s), false, false, ZS_AUDIO))
@@ -6407,9 +6662,9 @@ static void ln_draw(void) {
     ImGui::PopStyleColor();
     g_ln_nright = g_gp_pane_next - g_ln_nleft;
 
-    /* --- footer: the inputs, and what will start --- */
-    dl->AddLine(ImVec2(w0.x, w1.y - fh), ImVec2(w1.x, w1.y - fh), gp_col(ZS_LINE, 1.0f));
-    {
+    /* --- footer: the inputs, and what will start (none on a touch screen) --- */
+    if (!g_touch) {
+        dl->AddLine(ImVec2(w0.x, w1.y - fh), ImVec2(w1.x, w1.y - fh), gp_col(ZS_LINE, 1.0f));
         g_kc_panel = true;
         ImVec2 p = ImVec2(w0.x + margin, w1.y - fh + (fh - (mono->LegacySize * 0.92f + 8.0f * s)) * 0.5f);
         p.x = gp_keycap(dl, p, "Arrows", "Move", 1.0f);
@@ -6462,11 +6717,13 @@ extern "C" void debug_ui_launcher_render(void) {
     if (!g_ln_scanned) ln_rescan();
     ln_poll_dialog();
 
+    ui_profile_refresh();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     ln_handle_input();
     ln_draw();
     gp_draw_toasts();
+    touch_drag_scroll();
     ImGui::Render();
 }
 
@@ -6567,6 +6824,7 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
     Cpu* cpu = (Cpu*)cpu_ptr;
     Interconnect* inter = (Interconnect*)interconnect_ptr;
 
+    ui_profile_refresh();
     /* ImGui_ImplOpenGL3_NewFrame() moved to GPU thread — owns GL context */
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -6587,6 +6845,7 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
         if (touch & TP_ACTION_MENU)  (void)debug_ui_escape_pressed();
         if (touch & TP_ACTION_DEBUG) { g_shell = SHELL_DEBUG; g_mode = MODE_HOST; g_layout_dirty = true; }
         vram_view_publish_hidden(inter);
+        touch_drag_scroll();
         ImGui::Render();
         return;
     }
@@ -6785,6 +7044,7 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
     gp_draw_toasts();
 
     vram_view_publish_hidden(inter);
+    touch_drag_scroll();
     ImGui::Render();
     /* ImGui_ImplOpenGL3_RenderDrawData moved to GPU thread via imgui_render_draw_data() */
 }

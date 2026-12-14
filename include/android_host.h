@@ -26,6 +26,9 @@
  *             first line on (rxi_log callback, so before any ImGui sink exists).
  *   input     The Back key is the quick menu's Esc; finger events drive the
  *             touch pad (touch_pad.h), whose buttons are merged into the pad word.
+ *             A physical controller or keyboard hides the pad; the window's
+ *             safe area keeps it clear of the camera cutout and system bars; a
+ *             new press ticks the vibration motor. Settings in zs1_touch.txt.
  *   files     The system file picker returns content:// URIs; they are copied
  *             into roms/ or games/ so the drive and the BIOS loader can fopen()
  *             them like any other file.
@@ -91,6 +94,19 @@ int android_host_import(const char* path, const char* dir, char* out, size_t out
 /* Refreshes the live fields (thermal, battery); rate-limited, cheap to call per frame. */
 const AndroidHostInfo* android_host_info(void);
 
+/* The touch pad's settings (touch_pad.h): read from zs1_touch.txt by
+ * android_host_init(), written back by this call when the player changes them. */
+bool android_host_save_touch_config(void);
+
+/* One short tick from the phone's vibration motor, through the view's own
+ * haptic feedback: it needs no permission and follows the system's touch
+ * vibration setting, which is what a Pixel's own keys do. */
+void android_host_haptic_tick(void);
+
+/* The safe area (system bars, camera cutout) as fractions of the window on
+ * each side: left, top, right, bottom. All 0 until the window reports one. */
+void android_host_safe_area(float out[4]);
+
 #else  /* not Android: nothing to do, and nothing compiled */
 
 static inline bool android_host_init(void) { return true; }
@@ -101,6 +117,9 @@ static inline uint16_t android_host_filter_pad(uint16_t word) { return word; }
 static inline int android_host_import(const char* path, const char* dir, char* out, size_t out_size) {
     (void)path; (void)dir; (void)out; (void)out_size; return 0;
 }
+static inline bool android_host_save_touch_config(void) { return false; }
+static inline void android_host_haptic_tick(void) {}
+static inline void android_host_safe_area(float out[4]) { out[0] = out[1] = out[2] = out[3] = 0.0f; }
 
 #endif
 

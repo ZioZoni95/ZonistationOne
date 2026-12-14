@@ -7,6 +7,76 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-14: Android — the touch pad as phone emulators have it, and the Pixel interface
+
+**Touch pad** (`src/android/touch_pad.c`, `include/touch_pad.h`), modelled on what phone emulators
+have settled on:
+
+- A finger that lands on the D-pad keeps it while it drifts off the drawn circle; a finger that slides
+  onto it from elsewhere picks it up. The dead centre presses nothing, diagonals press two directions.
+- A touch between two neighbouring face buttons presses both; the centre of the diamond presses none.
+- The layout is computed inside the safe area (cutout, gesture bar). Every control is at least 48 dp,
+  and the size goes from 0.6x to 1.4x within the room the screen leaves.
+- The pad hides itself when a physical pad or keyboard is used. The touch that brings it back is
+  swallowed and presses nothing.
+- A new press gives a haptic tick, through a JNI call to `ZoniStationActivity.hapticTick()`.
+- Settings: size, opacity, vibration and auto-hide, on the quick menu's Controllers page. They are
+  kept in `zs1_touch.txt`, written through a temp file and `zs_rename_replace()`; the parser accepts
+  CRLF, comments and unknown keys, refuses NaN and clamps out-of-range values.
+
+`tests/touch_pad_test.c` grows from 24 to 348 checks, covering:
+
+- basic input, the finger limit and `release_all`;
+- the D-pad cases, and the four face-button pairs;
+- the interface keys, auto-hide, haptic edges, and config parsing and round-trip;
+- 48 dp targets at the Pixel 10's density;
+- scale and safe area;
+- a layout sweep (ten screen shapes x three sizes x three safe areas). Every control stays inside the
+  safe area, and a grid sample finds no point that reaches two controls except neighbouring face
+  buttons.
+
+**Pixel interface** (`src/debug_ui.cpp`, `include/android_ui.h`, `src/android/android_ui.cpp`):
+
+- One hook, `android_ui_profile()`, read each frame into `g_touch`, the safe area and the default
+  theme. The stub off Android leaves all three empty, so the desktop path is unchanged.
+- New themes on every platform: **Pixel** (Material 3 dark, the Android default) and **Pixel Light**.
+- On touch:
+  - shapes and controls: tonal surfaces with no outlines, pill buttons, 16 dp cards and 28 dp sheets;
+  - input: no hover, a tap selects and acts, and the focus ring appears only after a key or pad
+    press; any list scrolls by drag with a fling;
+  - start screen: laid out in the safe area, with a Refresh pill in place of F5, the chosen BIOS in
+    the header, and no key footer. On a phone held upright the two columns are stacked;
+  - quick menu: a sheet inside the safe area with 48 dp list rows and a pill indicator, and no keycaps
+    or F-key text. The HUD's key column and the pause badge's "F10" are hidden too;
+  - workspace: each view mode's panels become tabs of one dock.
+- The touch pad itself is drawn in the Material palette.
+
+Checked:
+
+- `make` with no new warning from project sources. The two vendored LTO warnings (Lua `lstrlib.c`,
+  ImGui's Vulkan backend) were already there at c4d6146.
+- `make test`: 18 of 18 pass.
+- With `__ANDROID__`, the three Android sources and `debug_ui.cpp` pass `-fsyntax-only -Wall -Wextra`
+  against stub NDK/JNI headers.
+- The touch interface was photographed, not just compiled. A scratch build had the profile forced to
+  touch and a Pixel-like safe area, run under Xvfb at 1212x540 and 540x1212 with `ZS1_UI_TOUR`. That
+  run covered the start screen, the quick menu pages and the workspace.
+- The desktop start screen, photographed afterwards with the real binary, is unchanged.
+
+Also checked: **today's timer, SIO and GPU fixes against the real PAL BIOS** (SCPH-7502 v4.1). Two
+binaries ran 50 s each under Xvfb on OpenGL with no disc: c4d6146 (with the fixes) and 42d7049
+(before them). They reach the same TTY milestones on the same emulated fields:
+
+- `PS-X Realtime Kernel` at f3;
+- `System ROM Version 4.1` at f128;
+- `PS-X Control PAD Driver` at f401.
+
+Both end on the BIOS main menu with its cursor, and their last dumped VRAM frames are byte-identical.
+
+Not checked: any of this on a phone, which is still unbuilt because the Android SDK licence could not
+be accepted here. Also not checked: haptics, the safe-area event path and the file of settings on a
+device, and the timer, SIO and GPU fixes on a game.
+
 ### 2026-12-14: six new unit tests from psx-spx, and the defects they found
 
 `make test` goes from 12 to 18 programs. Each new test drives its subsystem through the registers,

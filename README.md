@@ -103,7 +103,12 @@ cd android && ./gradlew assembleDebug
 BIOS and discs go into the app's folder (`Android/data/io.github.ziozoni95.zonistation/files/roms`
 and `.../games`, reachable over USB), or are picked with "Browse..." and copied there. `ZS1_*`
 variables are read from `zs1_env.txt` in the same folder; the log also goes to logcat, tag
-`ZoniStation`. Everything else is in [docs/ANDROID.md](docs/ANDROID.md).
+`ZoniStation`. The interface follows the Pixel's Material look on the phone (the **Pixel** theme,
+pill buttons, no hover, drag to scroll, kept out of the camera cutout and the gesture bar). The touch
+pad keeps a thumb on the D-pad while it drifts, presses two face buttons from a touch between them,
+hides itself when a physical pad is used and vibrates on a press; its size, opacity, vibration and
+auto-hide are on the quick menu's Controllers page and saved in `zs1_touch.txt`. Everything else is
+in [docs/ANDROID.md](docs/ANDROID.md).
 
 ### Tests
 
@@ -179,7 +184,8 @@ context, and the platform limits (Vulkan on an Intel iGPU needs Wayland; OpenGL 
 check the `GL driver in use` line in `logs/System.log` before judging a rendering difference.
 
 **Settings** are on the start screen (the Settings button) and in the quick menu (**Esc → Video &
-HUD**), the same page in both, by mouse, keyboard or pad: theme, renderer and GPU, **internal
+HUD**), the same page in both, by mouse, keyboard or pad: theme (Ambient, Ambient Light, the five
+older ones, and since 2026-12-14 Pixel and Pixel Light, Material 3's dark and light), renderer and GPU, **internal
 resolution 1x to 9x (Vulkan only, a drop-down naming the screen each suits: 3x 720p, 5x 1080p, 6x 1440p, 9x 4K)**, picture 4:3 / Fill / 16:9, integer scale, sharp or smooth
 filter, dither (Auto: as the console at 1x, off above it so gradients do not turn into a block
 grid; or Console / Fine / Off), and the overlay switches. Everything is kept in `zs1_video.txt`, the renderer included, and

@@ -20,36 +20,52 @@
 #include "host_info.h"
 
 #include <SDL3/SDL.h>
+#include <float.h>
 #include <stdarg.h>
 #include <stdio.h>
 
 namespace {
 
-/* Translucent so the game shows through; a press lights the control. */
-const ImU32 kIdle    = IM_COL32(255, 255, 255, 46);
-const ImU32 kLine    = IM_COL32(255, 255, 255, 120);
-const ImU32 kPressed = IM_COL32(255, 255, 255, 150);
-const ImU32 kText    = IM_COL32(255, 255, 255, 200);
+/* Material 3 as a Pixel draws it (the dark baseline the system uses): a tonal
+ * surface for each control, the primary tone for a press, on-surface text. All
+ * scaled by the player's opacity so the game shows through. Recomputed each
+ * frame from touch_pad_config(): cheap, and a change in the settings shows at
+ * once. */
+ImU32 kIdle, kLine, kPressed, kText;
+
+ImU32 tone(int r, int g, int b, float a) {
+    const int ai = (int)(a * 255.0f + 0.5f);
+    return IM_COL32(r, g, b, ai < 0 ? 0 : (ai > 255 ? 255 : ai));
+}
+
+void set_palette(void) {
+    const float o = touch_pad_config()->opacity;
+    kIdle    = tone(0x28, 0x2A, 0x2C, 0.80f * o);   /* surface container high */
+    kLine    = tone(0x8E, 0x91, 0x8F, 0.70f * o);   /* outline */
+    kPressed = tone(0xA8, 0xC7, 0xFA, 0.95f * o + 0.05f);   /* primary */
+    kText    = tone(0xE3, 0xE3, 0xE3, 0.60f + 0.40f * o);   /* on surface */
+}
 
 /* The four symbols, in the pad's own colours, drawn inside a face button. */
 void draw_symbol(ImDrawList* dl, const TouchControl& c, float th) {
     const ImVec2 p(c.x, c.y);
     const float r = 0.26f * c.w;
+    const float sa = 0.55f + 0.45f * touch_pad_config()->opacity;
     switch (c.bits) {
         case TP_TRIANGLE:
             dl->AddTriangle(ImVec2(p.x, p.y - r), ImVec2(p.x + 0.87f * r, p.y + 0.5f * r),
-                            ImVec2(p.x - 0.87f * r, p.y + 0.5f * r), IM_COL32(64, 226, 160, 220), th);
+                            ImVec2(p.x - 0.87f * r, p.y + 0.5f * r), tone(64, 226, 160, sa), th);
             break;
         case TP_CIRCLE:
-            dl->AddCircle(p, r, IM_COL32(255, 102, 102, 220), 0, th);
+            dl->AddCircle(p, r, tone(255, 102, 102, sa), 0, th);
             break;
         case TP_CROSS:
-            dl->AddLine(ImVec2(p.x - r, p.y - r), ImVec2(p.x + r, p.y + r), IM_COL32(124, 178, 232, 220), th);
-            dl->AddLine(ImVec2(p.x - r, p.y + r), ImVec2(p.x + r, p.y - r), IM_COL32(124, 178, 232, 220), th);
+            dl->AddLine(ImVec2(p.x - r, p.y - r), ImVec2(p.x + r, p.y + r), tone(124, 178, 232, sa), th);
+            dl->AddLine(ImVec2(p.x - r, p.y + r), ImVec2(p.x + r, p.y - r), tone(124, 178, 232, sa), th);
             break;
         case TP_SQUARE:
             dl->AddRect(ImVec2(p.x - 0.8f * r, p.y - 0.8f * r), ImVec2(p.x + 0.8f * r, p.y + 0.8f * r),
-                        IM_COL32(255, 105, 248, 220), 0.0f, 0, th);
+                        tone(255, 105, 248, sa), 0.15f * r, 0, th);
             break;
         default:
             break;
@@ -71,14 +87,16 @@ void draw_dpad(ImDrawList* dl, const TouchControl& c, uint16_t held, float th) {
         { TP_LEFT,  c.x - R, c.y - a, c.x - a, c.y + a },
         { TP_RIGHT, c.x + a, c.y - a, c.x + R, c.y + a },
     };
+    (void)th;
     dl->AddRectFilled(ImVec2(c.x - a, c.y - a), ImVec2(c.x + a, c.y + a), kIdle);
-    for (const Arm& m : arms) {
-        dl->AddRectFilled(ImVec2(m.x0, m.y0), ImVec2(m.x1, m.y1), (held & m.bit) ? kPressed : kIdle, 0.15f * a);
-        dl->AddRect(ImVec2(m.x0, m.y0), ImVec2(m.x1, m.y1), kLine, 0.15f * a, 0, th);
-    }
+    for (const Arm& m : arms)
+        dl->AddRectFilled(ImVec2(m.x0, m.y0), ImVec2(m.x1, m.y1), (held & m.bit) ? kPressed : kIdle, 0.5f * a);
+    /* A ring where the thumb rests: the dead centre. */
+    dl->AddCircle(ImVec2(c.x, c.y), 0.55f * a, kLine, 0, 1.5f);
 }
 
 void draw_pad(uint16_t held) {
+    set_palette();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float th = 2.0f * ImGui::GetIO().FontGlobalScale;
     const TouchControl* c;
@@ -94,14 +112,15 @@ void draw_pad(uint16_t held) {
                 break;
             case TP_SHAPE_CIRCLE:
                 dl->AddCircleFilled(ImVec2(k.x, k.y), 0.5f * k.w, on ? kPressed : kIdle);
-                dl->AddCircle(ImVec2(k.x, k.y), 0.5f * k.w, kLine, 0, th);
                 if (k.bits & (TP_TRIANGLE | TP_CIRCLE | TP_CROSS | TP_SQUARE)) draw_symbol(dl, k, th * 1.5f);
                 else draw_label(dl, k);
                 break;
             case TP_SHAPE_RECT: {
                 const ImVec2 p0(k.x - 0.5f * k.w, k.y - 0.5f * k.h), p1(k.x + 0.5f * k.w, k.y + 0.5f * k.h);
-                dl->AddRectFilled(p0, p1, on ? kPressed : kIdle, 0.3f * k.h);
-                dl->AddRect(p0, p1, kLine, 0.3f * k.h, 0, th);
+                /* Fully rounded, as Material's buttons; the interface keys are
+                 * outlined buttons, the shoulders tonal ones. */
+                dl->AddRectFilled(p0, p1, on ? kPressed : kIdle, 0.5f * k.h);
+                if (k.action) dl->AddRect(p0, p1, kLine, 0.5f * k.h, 0, 0.75f * th);
                 draw_label(dl, k);
                 break;
             }
@@ -136,12 +155,47 @@ void row(const char* key, const char* fmt, ...) {
 
 }  // namespace
 
+extern "C" void android_ui_profile(UiProfile* out) {
+    out->touch = true;
+    android_host_safe_area(out->safe);
+    out->default_theme = "Pixel";
+}
+
+extern "C" void android_ui_touch_settings(void) {
+    TouchPadConfig cfg = *touch_pad_config();
+    bool changed = false, save = false;
+    ImGui::SeparatorText("Touch controls");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    changed |= ImGui::SliderFloat("##tp_scale", &cfg.scale, TOUCH_PAD_SCALE_MIN, TOUCH_PAD_SCALE_MAX,
+                                  "Size %.2fx", ImGuiSliderFlags_AlwaysClamp);
+    save |= ImGui::IsItemDeactivatedAfterEdit();   /* written when the finger lifts, not per step */
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    float pct = cfg.opacity * 100.0f;
+    if (ImGui::SliderFloat("##tp_opacity", &pct, TOUCH_PAD_OPACITY_MIN * 100.0f, 100.0f,
+                           "Opacity %.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
+        cfg.opacity = pct / 100.0f;
+        changed = true;
+    }
+    save |= ImGui::IsItemDeactivatedAfterEdit();
+    if (ImGui::Checkbox("Vibrate on press", &cfg.haptics)) changed = save = true;
+    if (ImGui::Checkbox("Hide when a controller is used", &cfg.hide_on_gamepad)) changed = save = true;
+    bool shown = touch_pad_visible();
+    if (ImGui::Checkbox("Show the touch pad", &shown)) touch_pad_set_visible(shown);
+    if (changed) touch_pad_set_config(&cfg);
+    if (save) (void)android_host_save_touch_config();
+    ImGui::TextDisabled("Saved in %s. The touch that brings a hidden pad back presses nothing.",
+                        TOUCH_PAD_CONFIG_FILE);
+}
+
 extern "C" int android_ui_frame(bool active) {
     const ImVec2 view = ImGui::GetIO().DisplaySize;
     touch_pad_set_view(view.x, view.y, active);
     if (active) draw_pad(touch_pad_buttons());
     const int actions = touch_pad_take_actions();
     if (actions & TP_ACTION_HIDE) touch_pad_set_visible(!touch_pad_visible());
+    /* One tick per new press or key, like the Pixel's own keyboard. */
+    const uint16_t fresh = touch_pad_take_new_presses();
+    if (touch_pad_config()->haptics && (fresh || actions)) android_host_haptic_tick();
     return active ? actions : 0;
 }
 
@@ -174,10 +228,14 @@ extern "C" void android_ui_host_section(void) {
     row("Folder",  "%s%s", a->storage_dir, a->storage_external ? "" : " (internal)");
     row("Env file", "%s", a->env_keys[0] ? a->env_keys : "zs1_env.txt absent or empty");
 
-    ImGui::SeparatorText("Touch pad");
-    bool shown = touch_pad_visible();
-    if (ImGui::Checkbox("Show the touch pad", &shown)) touch_pad_set_visible(shown);
+    float safe[4];
+    android_host_safe_area(safe);
+    row("Safe area", "L %.1f%%  T %.1f%%  R %.1f%%  B %.1f%%",
+        (double)(safe[0] * 100.0f), (double)(safe[1] * 100.0f), (double)(safe[2] * 100.0f), (double)(safe[3] * 100.0f));
+
+    android_ui_touch_settings();
     const uint16_t held = touch_pad_buttons();
-    row("Fingers", "%d down, buttons %04X", touch_pad_finger_count(), (unsigned)held);
+    row("Fingers", "%d down, buttons %04X%s", touch_pad_finger_count(), (unsigned)held,
+        touch_pad_auto_hidden() ? ", hidden for a controller" : "");
     ImGui::TextDisabled("Logs: logcat tag \"ZoniStation\", and logs/ in the folder above.");
 }

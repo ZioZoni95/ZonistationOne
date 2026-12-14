@@ -9,6 +9,8 @@ package io.github.ziozoni95.zonistation;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
 
 import org.libsdl.app.SDLActivity;
 
@@ -44,5 +46,25 @@ public class ZoniStationActivity extends SDLActivity {
             // No name to be had: the native side falls back to the URI's last segment.
         }
         return null;
+    }
+
+    /**
+     * One short vibration tick for a touch-pad press, called from
+     * android_host.c over JNI on the emulator's thread. The view's haptic
+     * feedback needs no VIBRATE permission and follows the system's "touch
+     * vibration" setting, as the Pixel's own keyboard does.
+     */
+    public static void hapticTick() {
+        final SDLActivity a = mSingleton;
+        if (a == null) {
+            return;
+        }
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                View v = a.getWindow().getDecorView();
+                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            }
+        });
     }
 }

@@ -35,6 +35,7 @@
 static AndroidHostInfo s_info;
 static AThermalManager* s_thermal;
 static uint64_t s_next_sample_ms;
+static float s_safe[4];
 
 /* --- logcat ---------------------------------------------------------------- */
 
@@ -174,6 +175,68 @@ static void load_env_file(void) {
     fclose(f);
 }
 
+/* --- touch pad settings ---------------------------------------------------- */
+
+static void load_touch_config(void) {
+    TouchPadConfig cfg;
+    touch_pad_config_default(&cfg);
+    FILE* f = fopen(TOUCH_PAD_CONFIG_FILE, "rb");
+    if (f) {
+        char text[1024];
+        const size_t n = fread(text, 1, sizeof(text) - 1, f);
+        text[n] = '\0';
+        fclose(f);
+        (void)touch_pad_config_parse(text, &cfg);
+    }
+    touch_pad_set_config(&cfg);
+}
+
+bool android_host_save_touch_config(void) {
+    char text[512];
+    const int n = touch_pad_config_format(touch_pad_config(), text, sizeof(text));
+    if (n <= 0 || (size_t)n >= sizeof(text)) return false;
+    /* Temp file and rename, like every other settings file here: a write cut
+     * short by the app being killed must not leave half a file. */
+    static const char tmp[] = TOUCH_PAD_CONFIG_FILE ".tmp";
+    FILE* f = fopen(tmp, "wb");
+    if (!f) return false;
+    const bool ok = fwrite(text, 1, (size_t)n, f) == (size_t)n;
+    if (fclose(f) != 0 || !ok) return false;
+    return zs_rename_replace(tmp, TOUCH_PAD_CONFIG_FILE) == 0;
+}
+
+/* --- haptics ----------------------------------------------------------------- */
+
+void android_host_haptic_tick(void) {
+    JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity) return;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID mid = cls ? (*env)->GetStaticMethodID(env, cls, "hapticTick", "()V") : NULL;
+    if (mid) (*env)->CallStaticVoidMethod(env, cls, mid);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (cls) (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
+}
+
+/* --- safe area ----------------------------------------------------------------- */
+
+static void update_safe_area(SDL_Window* win) {
+    int w = 0, h = 0;
+    SDL_Rect r;
+    if (!win || !SDL_GetWindowSize(win, &w, &h) || w <= 0 || h <= 0 ||
+        !SDL_GetWindowSafeArea(win, &r)) return;
+    s_safe[0] = (float)r.x / (float)w;
+    s_safe[1] = (float)r.y / (float)h;
+    s_safe[2] = (float)(w - r.x - r.w) / (float)w;
+    s_safe[3] = (float)(h - r.y - r.h) / (float)h;
+    touch_pad_set_safe_area(s_safe[0], s_safe[1], s_safe[2], s_safe[3]);
+}
+
+void android_host_safe_area(float out[4]) {
+    memcpy(out, s_safe, sizeof(s_safe));
+}
+
 bool android_host_init(void) {
     rxi_log_add_callback(logcat_callback, NULL, RXI_LOG_TRACE);
     memset(&s_info, 0, sizeof(s_info));
@@ -212,6 +275,7 @@ bool android_host_init(void) {
     load_env_file();
     s_thermal = AThermal_acquireManager();
     touch_pad_init();
+    load_touch_config();
 
     /* No sink is registered yet (debug_ui_init() comes later in main), so these
      * lines wait in the log's early backlog and reach the interface too. */
@@ -250,7 +314,22 @@ void android_host_process_event(SDL_Event* ev) {
             if (ev->key.key == SDLK_AC_BACK) {
                 ev->key.key      = SDLK_ESCAPE;
                 ev->key.scancode = SDL_SCANCODE_ESCAPE;
+            } else if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat) {
+                touch_pad_note_gamepad();   /* a physical keyboard is a physical pad */
             }
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            touch_pad_note_gamepad();
+            break;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            /* A stick or trigger pushed well past rest, not drift or noise. */
+            if (ev->gaxis.value > 16000 || ev->gaxis.value < -16000) touch_pad_note_gamepad();
+            break;
+        case SDL_EVENT_WINDOW_SHOWN:
+        case SDL_EVENT_WINDOW_RESIZED:
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+            update_safe_area(SDL_GetWindowFromEvent(ev));
             break;
         case SDL_EVENT_FINGER_DOWN:
         case SDL_EVENT_FINGER_MOTION:

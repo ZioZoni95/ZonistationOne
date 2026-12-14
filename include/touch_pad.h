@@ -9,6 +9,7 @@
 #define TOUCH_PAD_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* A PlayStation pad drawn on a touch screen: the layout, the multi-touch hit
@@ -57,6 +58,49 @@ typedef struct {
 #define TOUCH_PAD_MAX_FINGERS  10
 #define TOUCH_PAD_MAX_CONTROLS 16
 
+/* What the player can change, kept in zs1_touch.txt (key=value lines). The
+ * same four settings the common Android emulators offer for their overlays:
+ * size, opacity, a vibration tick per press, and getting out of the way once a
+ * physical controller is in use. */
+typedef struct {
+    float scale;            /* size of the game controls, TOUCH_PAD_SCALE_MIN..MAX */
+    float opacity;          /* drawing only, TOUCH_PAD_OPACITY_MIN..1 */
+    bool  haptics;          /* a short tick on every new press */
+    bool  hide_on_gamepad;  /* a physical pad's input hides the touch pad */
+} TouchPadConfig;
+
+#define TOUCH_PAD_SCALE_MIN    0.6f
+#define TOUCH_PAD_SCALE_MAX    1.4f
+#define TOUCH_PAD_OPACITY_MIN  0.1f
+#define TOUCH_PAD_CONFIG_FILE  "zs1_touch.txt"
+
+void touch_pad_config_default(TouchPadConfig* cfg);
+/* Reads key=value lines (scale, opacity, haptics, hide_on_gamepad) over the
+ * values already in *cfg. Blank lines, '#' comments, CR line ends, spaces
+ * around '=' and unknown keys are accepted; a value that does not parse is
+ * skipped, one out of range is clamped. Returns the number of keys applied. */
+int  touch_pad_config_parse(const char* text, TouchPadConfig* cfg);
+/* Writes the file's text; returns what snprintf returns. */
+int  touch_pad_config_format(const TouchPadConfig* cfg, char* buf, size_t size);
+/* Applies (clamped) and re-lays the pad out; touch_pad_config() reads it back. */
+void touch_pad_set_config(const TouchPadConfig* cfg);
+const TouchPadConfig* touch_pad_config(void);
+
+/* The part of the view that system bars and the camera cutout leave free, as
+ * fractions of the view on each side (0 = none). The controls are laid out
+ * inside it. Android gives it from SDL_GetWindowSafeArea(). */
+void touch_pad_set_safe_area(float left, float top, float right, float bottom);
+
+/* A physical controller or keyboard was used. With hide_on_gamepad the whole
+ * pad goes away until the screen is touched again; the touch that brings it
+ * back presses nothing. */
+void touch_pad_note_gamepad(void);
+bool touch_pad_auto_hidden(void);
+
+/* Buttons that went from released to pressed since the last call (TP_*), for
+ * the vibration tick. Call once per frame. */
+uint16_t touch_pad_take_new_presses(void);
+
 /* Starts empty, enabled and with no view: nothing is pressed until a view
  * exists, so a frame drawn before the first layout cannot press anything. */
 void touch_pad_init(void);
@@ -84,7 +128,14 @@ void touch_pad_finger_move(uint64_t id, float x, float y);
 void touch_pad_finger_up(uint64_t id);
 void touch_pad_release_all(void);
 
-/* Buttons held right now, bit set = pressed (TP_*). */
+/* Buttons held right now, bit set = pressed (TP_*).
+ *
+ * A finger that goes down on the D-pad stays the D-pad's until it lifts: it
+ * steers by its angle from the centre however far it drifts, as a thumb on a
+ * glass pad does. Any other finger is tested against every control each time,
+ * so it slides from button to button (onto the D-pad too, steering it only
+ * while inside it), and a finger in the gap between two
+ * neighbouring face buttons presses both (Cross+Circle, ...). */
 uint16_t touch_pad_buttons(void);
 
 /* Interface actions since the last call (TP_ACTION_*), then cleared. */

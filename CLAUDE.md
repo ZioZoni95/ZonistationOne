@@ -199,7 +199,19 @@ keep it from leaking into the desktop builds:
 - **logcat is an `rxi_log` callback, not a `log_add_sink()` sink**: `log.c` hands its early backlog
   to the *first* sink only, and that has to stay the interface's.
 - **The `*.txt` rule in `.gitignore` also matches `CMakeLists.txt`**; the Android one is re-included
-  by name.
+  by name. (It also covers `zs1_touch.txt`, the touch pad's settings, which is what we want.)
+- **The Pixel interface is one switch, `g_touch` in `debug_ui.cpp`**, filled each frame by
+  `ui_profile_refresh()` from `android_ui_profile()` (touch, safe area as fractions, default theme
+  "Pixel"). Off Android the stub says not-touch, so every touch branch is dead code there: anything
+  new for the phone goes behind `g_touch`, and the desktop start screen and menus must look exactly
+  as before (photograph them). The themes Pixel / Pixel Light exist on every platform.
+- **To look at the touch interface without a phone**: copy the tree to the scratchpad, make the
+  stub in `include/android_ui.h` return `touch = true` and a safe area, give `SDL_CreateWindow` a
+  phone-shaped size, build, and run under Xvfb with `ZS1_UI_SCALE` and `ZS1_UI_TOUR` (OpenGL). Never
+  commit that copy's changes.
+- Haptics is a JNI call to the static `ZoniStationActivity.hapticTick()` (`performHapticFeedback`
+  on the UI thread); the safe area is read with `SDL_GetWindowSafeArea()` on the window events, and
+  `touch_pad_set_safe_area()` relays it to the pad layout.
 - Traps found while porting, fixed generically in `vk_device.c`: the swapchain used
   `currentTransform` (a phone held sideways would show the picture on its side), `compositeAlpha` was
   fixed to OPAQUE (Android surfaces often offer only INHERIT), an Android-only `VK_SUBOPTIMAL_KHR` on
@@ -359,7 +371,7 @@ os/                            — ZoniStation OS (idea, first piece): zsos-sess
 src/android/                   — the Android app's module (docs/ANDROID.md); not built on desktop
   android_host.c               — working dir, fonts, logcat, zs1_env.txt, Back key, file import, device info
   touch_pad.c                  — on-screen pad logic (portable, tests/touch_pad_test.c)
-  android_ui.cpp               — touch pad drawing, the Host HW card's Android section
+  android_ui.cpp               — touch pad drawing and settings, the UI profile, the Host HW card's Android section
 
 android/                       — Gradle project; app/jni/CMakeLists.txt builds libmain.so
 src/utils/
