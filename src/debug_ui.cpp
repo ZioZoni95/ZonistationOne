@@ -4534,7 +4534,11 @@ static void touch_drag_scroll(void) {
         if (!s_drag) {
             s_vel = 0.0f;
             if (!ImGui::IsMouseDragging(0, 8.0f * g_ui_scale)) return;
-            if (g.ActiveId != 0 && g.ActiveId != g_touch_btn_id) return;
+            /* Pressing on text or empty space makes ImGui's "move this window" the
+             * active id (even for a window that cannot move): that is not a widget
+             * to protect, it is exactly where a finger starts a scroll. */
+            const bool on_window = g.ActiveIdWindow && g.ActiveId == g.ActiveIdWindow->MoveId;
+            if (g.ActiveId != 0 && g.ActiveId != g_touch_btn_id && !on_window) return;
             ImGuiWindow* w = g.HoveredWindow;
             while (w && w->ScrollMax.y <= 0.0f && (w->Flags & ImGuiWindowFlags_ChildWindow)) w = w->ParentWindow;
             if (!w || w->ScrollMax.y <= 0.0f) return;

@@ -7,6 +7,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-14: touch scrolling works from anywhere on the content, not only the scrollbar
+
+Reported on the first phone run: a list scrolled only by its scrollbar. Cause: pressing on text or on
+empty space makes ImGui's "move this window" the active id, even for a window that cannot be moved,
+and `touch_drag_scroll()` (`debug_ui.cpp`) gave up on any active id that was not one of the shell's
+buttons, which left only buttons as a place to start a drag. The id of the window under the finger now
+counts as "nothing to protect". Sliders and text fields still keep their own drag.
+
+Checked on the desktop with a touch-source drag injected into a scratch copy (a start screen at
+540x1212 with the profile forced to touch): reproduced before the change (a drag from text or empty
+space never scrolled, a drag from a button did), and after it both scroll to the end of the list. `make`
+adds no warning, `make test` passes 18 of 18, and the APK rebuilds. Not checked: on the phone, and the
+fling and the cancelled button press on a real finger.
+
 ### 2026-12-14: first Android build — the debug APK links
 
 `./gradlew assembleDebug` produces `app-debug.apk` (5.3 MB: `libmain.so` and `libSDL3.so` for
