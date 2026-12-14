@@ -1,0 +1,5 @@
+// Top-level build file. The app module is app/; the native code is the
+// emulator's own src/, built by app/jni/CMakeLists.txt.
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+}

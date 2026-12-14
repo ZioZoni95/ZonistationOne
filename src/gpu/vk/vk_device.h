@@ -59,6 +59,12 @@ typedef struct {
     VkImage          swap_images[VK_MAX_SWAP_IMAGES];
     VkImageView      swap_views[VK_MAX_SWAP_IMAGES];
     VkPresentModeKHR present_mode;
+    /* The swapchain was made with the identity transform while the surface is
+     * rotated (a phone held sideways: Android's display is natively portrait).
+     * The compositor rotates the picture, and every present then reports
+     * VK_SUBOPTIMAL_KHR for that reason alone — vk_swapchain_needs_rebuild()
+     * tells that apart from a real size change. Always false on a desktop. */
+    bool             transform_mismatch;
 } VkContext;
 
 /** @brief Names every Vulkan GPU that can present to a window, without keeping a
@@ -74,6 +80,22 @@ void vk_context_destroy(VkContext* c);
 /** @brief Rebuilds the swapchain against the window's current size. */
 bool vk_swapchain_create(VkContext* c, SDL_Window* window);
 void vk_swapchain_destroy(VkContext* c);
+
+/* Whether an acquire or present result means the swapchain must be rebuilt.
+ * OUT_OF_DATE always does. SUBOPTIMAL does, except when it only reports the
+ * rotation the compositor is applying for us (transform_mismatch) and the
+ * window still has the swapchain's size — rebuilding then would produce the
+ * same swapchain and the same answer, one dropped frame after another. */
+bool vk_swapchain_needs_rebuild(const VkContext* c, SDL_Window* window, VkResult r);
+
+/* Rebuilds the swapchain after vk_swapchain_needs_rebuild() said so. If the old
+ * surface is gone (VK_ERROR_SURFACE_LOST_KHR, or the swapchain cannot be made
+ * on it any more) the surface is created again from the window first: Android
+ * destroys the native window behind it whenever the app leaves the screen and
+ * hands a new one back when it returns. Returns false when no swapchain could
+ * be made (a minimised window, or no surface yet); the caller skips frames
+ * until it can. The device must be idle. */
+bool vk_swapchain_recover(VkContext* c, SDL_Window* window);
 
 /** @brief Index of a memory type satisfying `type_bits` and `props`, or UINT32_MAX. */
 uint32_t vk_find_memory_type(const VkContext* c, uint32_t type_bits, VkMemoryPropertyFlags props);

@@ -7,7 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 PS1 emulator written in C. SDL3, with an OpenGL 3.3 (GLEW) and a Vulkan 1.3 backend that can be
 swapped while a game runs. Early development. Runs on Linux and, since 2026-11-26, on Windows (see
 "Windows support" below; on Windows the binary is `ZoniStation_One.exe` and the one-test command is
-`make tests/bin/vram_test.exe`).
+`make tests/bin/vram_test.exe`). An Android app is in progress since 2026-12-14 (branch
+`feature/android-support`, "Android support" below, `docs/ANDROID.md`): written, not yet built.
 
 ```bash
 make                    # build
@@ -173,6 +174,40 @@ both systems — see "The two shells" below.
 
 ---
 
+## Android support (since 2026-12-14, branch `feature/android-support`)
+
+`docs/ANDROID.md` is authoritative: layout, build, use, the debug section, limits. The rules that
+keep it from leaking into the desktop builds:
+
+- **One module.** Everything Android is `src/android/` (`android_host.c` platform layer,
+  `touch_pad.c` pad logic, `android_ui.cpp` ImGui) with `include/android_host.h`, `android_ui.h`,
+  `touch_pad.h`. The rest of the tree calls it at fixed points only (listed in `docs/ANDROID.md`), and
+  on every other platform those calls are empty inline stubs — no `#ifdef __ANDROID__` elsewhere,
+  except `SDL_main.h` in `main.c`. The desktop Makefile never compiles `src/android/`;
+  `tests/touch_pad_test.c` includes `touch_pad.c` directly, like every unit test.
+- **`ZS1_NO_GL`** (set by `android/app/jni/CMakeLists.txt`) removes GLEW, `renderer_gl.c` and ImGui's
+  OpenGL backend. `renderer.c` then reports OpenGL as "not compiled in" and `pick_backend()` returns
+  Vulkan. Android is Vulkan only.
+- **The native build globs `src/`** (minus `renderer_gl.c`), so a new source file needs no edit
+  there; the Makefile still lists files by hand.
+- **The working directory is the app's external files dir**, so every relative path in the emulator
+  (roms/, games/, logs/, savestates/, memcards, zs1_*.txt) works unchanged. The bundled fonts are
+  copied out of the APK at start from a fixed list in `android_host.c` (`k_bundled`): a font added to
+  `assets/fonts/` must be added there too.
+- **`ZS1_*` on Android come from `zs1_env.txt`** in that folder (`android_host_init()`, which runs
+  right after `log_init()` so the level and the rest see them).
+- **logcat is an `rxi_log` callback, not a `log_add_sink()` sink**: `log.c` hands its early backlog
+  to the *first* sink only, and that has to stay the interface's.
+- **The `*.txt` rule in `.gitignore` also matches `CMakeLists.txt`**; the Android one is re-included
+  by name.
+- Traps found while porting, fixed generically in `vk_device.c`: the swapchain used
+  `currentTransform` (a phone held sideways would show the picture on its side), `compositeAlpha` was
+  fixed to OPAQUE (Android surfaces often offer only INHERIT), an Android-only `VK_SUBOPTIMAL_KHR` on
+  every present would have rebuilt the swapchain and dropped every frame, and a surface lost in the
+  background was never recreated. `vk_swapchain_needs_rebuild()` and `vk_swapchain_recover()`.
+
+---
+
 ## The two shells
 
 The window has a **gameplay shell** and the **debug workspace**, and switches between them at any
@@ -321,6 +356,12 @@ src/spu/
   spu_irq.c                    — SPU IRQ logic
 
 os/                            — ZoniStation OS (idea, first piece): zsos-session supervisor + its test; no image yet
+src/android/                   — the Android app's module (docs/ANDROID.md); not built on desktop
+  android_host.c               — working dir, fonts, logcat, zs1_env.txt, Back key, file import, device info
+  touch_pad.c                  — on-screen pad logic (portable, tests/touch_pad_test.c)
+  android_ui.cpp               — touch pad drawing, the Host HW card's Android section
+
+android/                       — Gradle project; app/jni/CMakeLists.txt builds libmain.so
 src/utils/
   log.c                        — 16-category / 6-level logger
   rxi_log.c                    — rxi log backend
@@ -405,7 +446,8 @@ The project is **GPL-3.0-or-later**; every source file carries an SPDX header an
 
 ## Conventions
 
-- Pure C (C99). C++ only in `src/debug_ui.cpp` (ImGui wrapper).
+- Pure C (C99). C++ only for ImGui code: `src/debug_ui.cpp`, `src/android/android_ui.cpp` and the
+  Vulkan ImGui bridge `src/gpu/vk/vk_imgui.cpp`.
 - No `malloc` in hot paths. Structs embedded, not heap-allocated.
 - SDL3 + GLEW + OpenGL 3.3 Core. ImGui via `third_party/imgui/`.
 - Host calls that differ between Linux and Windows go through `include/platform.h` (`zs_mkdir`,
@@ -941,7 +983,7 @@ has to be there. Re-run before a release rather than trusting this line.
   like it had no effect, which invalidated most of a session — including three "measurements" taken
   against a day-old binary. `.DEFAULT_GOAL := all` fixes it. If a change ever seems to do nothing,
   check the binary's mtime before checking the change.
-- ~~`make test` is broken~~ Fixed 2026-10-02: `make test` runs the unit tests (tests/*_test.c, eleven of them since `platform_test` on 2026-11-26)
+- ~~`make test` is broken~~ Fixed 2026-10-02: `make test` runs the unit tests (tests/*_test.c, twelve of them since `touch_pad_test` on 2026-12-14)
   and `make hwtest` runs bare-metal PS-X EXEs inside the emulator on both renderers (tests/hw/),
   layers 1 and 2 of the testing plan. Before that **there was no automated test of any kind in this
   repository**, and there is still none at the level of a game (layer 3): every accuracy claim about

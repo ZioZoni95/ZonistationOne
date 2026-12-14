@@ -1712,16 +1712,31 @@ static int vkr_thread_main(void* userdata) {
 
         vkWaitForFences(r->ctx.device, 1, &r->fence[slot], VK_TRUE, UINT64_MAX);
 
+        /* No swapchain: the last rebuild could not make one (a minimised
+         * window, or an Android app that was off screen and whose surface went
+         * with it). Try again now; until it works, frames are skipped. */
+        if (r->ctx.swapchain == VK_NULL_HANDLE) {
+            vkDeviceWaitIdle(r->ctx.device);
+            if (!vk_swapchain_recover(&r->ctx, r->sdl_window)) {
+                SDL_LockMutex(r->gpu_mutex);
+                r->frames_pending = 0;
+                SDL_SignalCondition(r->frame_done);
+                SDL_UnlockMutex(r->gpu_mutex);
+                SDL_Delay(5);
+                continue;
+            }
+        }
+
         uint32_t image_index = 0;
         VkResult acq = vkAcquireNextImageKHR(r->ctx.device, r->ctx.swapchain, UINT64_MAX,
                                              r->acquire_sem[slot], VK_NULL_HANDLE, &image_index);
-        if (acq == VK_ERROR_OUT_OF_DATE_KHR || acq == VK_SUBOPTIMAL_KHR) {
-            /* The window changed size under us. Rebuild and skip this frame —
-             * dropping one field is invisible, and the alternative is
-             * presenting to a swapchain that no longer matches the surface. */
+        if (vk_swapchain_needs_rebuild(&r->ctx, r->sdl_window, acq)) {
+            /* The window changed size under us, or its surface is gone. Rebuild
+             * and skip this frame — dropping one field is invisible, and the
+             * alternative is presenting to a swapchain that no longer matches
+             * the surface. */
             vkDeviceWaitIdle(r->ctx.device);
-            vk_swapchain_destroy(&r->ctx);
-            vk_swapchain_create(&r->ctx, r->sdl_window);
+            vk_swapchain_recover(&r->ctx, r->sdl_window);
             s_rb_staged_slot = -1;
             SDL_LockMutex(r->gpu_mutex);
             r->frames_pending = 0;
@@ -1861,10 +1876,9 @@ static int vkr_thread_main(void* userdata) {
             .pImageIndices      = &image_index,
         };
         VkResult pres = vkQueuePresentKHR(r->ctx.queue, &pi);
-        if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR) {
+        if (vk_swapchain_needs_rebuild(&r->ctx, r->sdl_window, pres)) {
             vkDeviceWaitIdle(r->ctx.device);
-            vk_swapchain_destroy(&r->ctx);
-            vk_swapchain_create(&r->ctx, r->sdl_window);
+            vk_swapchain_recover(&r->ctx, r->sdl_window);
         }
 
         {

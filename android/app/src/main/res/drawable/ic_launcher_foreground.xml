@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A disc: outer ring, hub and a highlight arc, in the 108 dp adaptive canvas
+     (the safe zone is the central 66 dp circle). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#E8EAF0"
+        android:pathData="M54,25a29,29 0,1 1,0 58a29,29 0,1 1,0 -58zM54,47a7,7 0,1 0,0 14a7,7 0,1 0,0 -14z"
+        android:fillType="evenOdd" />
+    <path android:fillColor="#00000000" android:strokeColor="#5B8CFF" android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M37,48a18,18 0,0 1,11 -11" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF7A59" android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M71,60a18,18 0,0 1,-11 11" />
+</vector>

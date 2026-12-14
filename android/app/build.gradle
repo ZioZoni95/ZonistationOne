@@ -1,0 +1,88 @@
+// ZoniStation One — the Android app module.
+//
+// The Java side is SDL3's own activity (org.libsdl.app, taken from the SDL tree
+// so it always matches libSDL3.so) plus ZoniStationActivity. The native side is
+// libmain.so: the emulator's src/ built by jni/CMakeLists.txt, Vulkan only.
+plugins {
+    id 'com.android.application'
+}
+
+// The SDL3 source tree: -Pzs1.sdl3.dir, then ZS1_SDL3_DIR, then third_party/SDL.
+def sdl3Dir = (project.findProperty('zs1.sdl3.dir')
+               ?: System.getenv('ZS1_SDL3_DIR')
+               ?: new File(rootDir, '../third_party/SDL').path)
+sdl3Dir = new File(sdl3Dir).isAbsolute() ? new File(sdl3Dir) : new File(rootDir, sdl3Dir)
+if (!new File(sdl3Dir, 'android-project/app/src/main/java/org/libsdl/app/SDLActivity.java').exists()) {
+    throw new GradleException("SDL3 source not found at ${sdl3Dir}. Clone it there:\n" +
+        "  git clone --depth 1 --branch release-3.2.24 https://github.com/libsdl-org/SDL.git third_party/SDL\n" +
+        "or pass -Pzs1.sdl3.dir=<path> (docs/ANDROID.md).")
+}
+
+// ABIs: arm64 phones only by default; -Pzs1.abis=arm64-v8a,x86_64 adds the
+// emulator's.
+def abis = (project.findProperty('zs1.abis') ?: 'arm64-v8a').split(',')
+
+android {
+    namespace 'io.github.ziozoni95.zonistation'
+    compileSdk 35
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        applicationId 'io.github.ziozoni95.zonistation'
+        // Android 12: every phone with a Vulkan 1.3 driver runs at least this,
+        // and it brings the thermal API the Android panel reads.
+        minSdk 31
+        targetSdk 35
+        versionCode 1
+        versionName '0.1-android'
+        ndk {
+            abiFilters(*abis)
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "-DZS1_SDL3_DIR=${sdl3Dir.absolutePath}",
+                          "-DANDROID_STL=c++_static"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // No release key in the repository: a release build is signed with
+            // the debug key so it installs; sign it with your own to publish.
+            signingConfig signingConfigs.debug
+        }
+        debug {
+            // The emulator is an interpreter: an unoptimised native build runs
+            // several times slower than the machine it emulates. The debug APK
+            // keeps the Java debuggable and the native code optimised.
+            externalNativeBuild { cmake { arguments '-DCMAKE_BUILD_TYPE=Release' } }
+        }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += new File(sdl3Dir, 'android-project/app/src/main/java')
+            // The bundled fonts (assets/fonts) become APK assets; android_host.c
+            // copies them out at first start (fopen() cannot read the APK).
+            assets.srcDirs = [new File(rootDir, '../assets')]
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'jni/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+    }
+}

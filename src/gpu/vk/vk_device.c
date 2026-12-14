@@ -321,6 +321,41 @@ uint32_t vk_find_memory_type(const VkContext* c, uint32_t type_bits, VkMemoryPro
 /* Swapchain                                                                  */
 /* ------------------------------------------------------------------------- */
 
+bool vk_swapchain_needs_rebuild(const VkContext* c, SDL_Window* window, VkResult r) {
+    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) return true;
+    if (r != VK_SUBOPTIMAL_KHR) return false;
+    if (!c->transform_mismatch) return true;
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(window, &w, &h);
+    return (uint32_t)w != c->swap_extent.width || (uint32_t)h != c->swap_extent.height;
+}
+
+bool vk_swapchain_recover(VkContext* c, SDL_Window* window) {
+    vk_swapchain_destroy(c);
+    /* A window with no pixels (minimised, or not on screen yet) cannot have a
+     * swapchain whatever the surface; trying again next frame is all there is,
+     * and recreating the surface every frame meanwhile would be waste. */
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(window, &w, &h);
+    if (w <= 0 || h <= 0) return false;
+    if (c->surface && vk_swapchain_create(c, window)) return true;
+    /* The surface itself may be the problem: recreate it from the window. */
+    if (c->surface) { vkDestroySurfaceKHR(c->instance, c->surface, NULL); c->surface = VK_NULL_HANDLE; }
+    if (!SDL_Vulkan_CreateSurface(window, c->instance, NULL, &c->surface)) {
+        LOG_RENDERER_WARN("[VK] surface recreate failed: %s", SDL_GetError());
+        c->surface = VK_NULL_HANDLE;
+        return false;
+    }
+    VkBool32 present = VK_FALSE;
+    vkGetPhysicalDeviceSurfaceSupportKHR(c->phys, c->queue_family, c->surface, &present);
+    if (!present) {
+        LOG_RENDERER_ERROR("[VK] the new surface cannot be presented to from this queue");
+        return false;
+    }
+    LOG_RENDERER_INFO("[VK] surface recreated from the window");
+    return vk_swapchain_create(c, window);
+}
+
 void vk_swapchain_destroy(VkContext* c) {
     if (!c->device) return;
     for (uint32_t i = 0; i < c->swap_image_count; i++) {
@@ -420,7 +455,39 @@ bool vk_swapchain_create(VkContext* c, SDL_Window* window) {
         if (extent.height > caps.maxImageExtent.height) extent.height = caps.maxImageExtent.height;
     }
     if (extent.width == 0 || extent.height == 0) return false;   /* minimised */
+
+    /* Transform. The identity whenever the surface offers it, so the picture
+     * and the interface are drawn the way the window is oriented and the
+     * compositor turns them for the display. currentTransform used to be
+     * passed through unchanged, which on a desktop is the identity anyway, but
+     * on a portrait-native phone held sideways it is a 90-degree turn that the
+     * application is then promised to have applied — and nothing here rotates,
+     * so the picture would come out on its side. */
+    const VkSurfaceTransformFlagBitsKHR xf =
+        (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+            ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
+    c->transform_mismatch = (xf != caps.currentTransform);
+    if (c->transform_mismatch && w > 0 && h > 0 &&
+        ((w > h) != (extent.width > extent.height))) {
+        /* The surface reported its size in the display's native orientation;
+         * an identity swapchain is laid out like the window. */
+        const uint32_t t = extent.width;
+        extent.width  = extent.height;
+        extent.height = t;
+    }
     c->swap_extent = extent;
+
+    /* Opaque where offered. Android surfaces commonly offer only INHERIT, and a
+     * swapchain asking for a mode its surface lacks is invalid usage. */
+    VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    {
+        static const VkCompositeAlphaFlagBitsKHR pref[] = {
+            VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+            VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,
+        };
+        for (size_t i = 0; i < sizeof(pref) / sizeof(pref[0]); i++)
+            if (caps.supportedCompositeAlpha & pref[i]) { alpha = pref[i]; break; }
+    }
 
     uint32_t want = caps.minImageCount + 1;
     if (caps.maxImageCount && want > caps.maxImageCount) want = caps.maxImageCount;
@@ -436,8 +503,8 @@ bool vk_swapchain_create(VkContext* c, SDL_Window* window) {
         .imageArrayLayers = 1,
         .imageUsage       = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        .preTransform     = caps.currentTransform,
-        .compositeAlpha   = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+        .preTransform     = xf,
+        .compositeAlpha   = alpha,
         .presentMode      = c->present_mode,
         .clipped          = VK_TRUE,
         .oldSwapchain     = VK_NULL_HANDLE,

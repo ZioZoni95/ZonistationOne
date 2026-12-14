@@ -19,8 +19,16 @@
 #include <signal.h>
 
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+/* On Android the Java activity calls into the app, not the C runtime: this
+ * header renames main() below to SDL_main(), the entry point SDL's activity
+ * loads from libmain.so. Desktop builds keep their own main(). */
+#include <SDL3/SDL_main.h>
+#endif
+#ifndef ZS1_NO_GL
 #define GLEW_STATIC
 #include <GL/glew.h>
+#endif
 
 #include "cpu.h"
 #include "interconnect.h"
@@ -41,6 +49,7 @@
 #include "savestate.h"
 #include "host_info.h"
 #include "platform.h"
+#include "android_host.h"
 
 /* From debug_ui.cpp — returns ImDrawData* after ImGui::Render() */
 extern void* debug_ui_get_draw_data(void);
@@ -148,6 +157,12 @@ static void apply_gpu_preference(void) {
  * creation and neither can be added later. That is also why a hot switch has to
  * recreate the window rather than just the context. */
 static GfxBackendType pick_backend(void) {
+#ifdef ZS1_NO_GL
+    /* A build without OpenGL (Android) has one renderer, whatever was asked. */
+    if (getenv("ZS1_GFX") && strcmp(getenv("ZS1_GFX"), "vulkan") && strcmp(getenv("ZS1_GFX"), "vk"))
+        LOG_SYSTEM_WARN("[SYSTEM] ZS1_GFX=\"%s\" ignored: this build has Vulkan only", getenv("ZS1_GFX"));
+    return GFX_BACKEND_VULKAN;
+#else
     const char* want = getenv("ZS1_GFX");
     if (!want) {
         /* No variable: the renderer last chosen in a menu (zs1_video.txt), if
@@ -170,6 +185,7 @@ static GfxBackendType pick_backend(void) {
     if (strcmp(want, "gl") && strcmp(want, "opengl"))
         LOG_SYSTEM_WARN("[SYSTEM] ZS1_GFX=\"%s\" not recognised (want \"gl\" or \"vulkan\")", want);
     return GFX_BACKEND_GL33;
+#endif
 }
 
 /* Window plus context, and nothing that belongs to the process.
@@ -196,7 +212,7 @@ static bool create_gfx_window(SdlCtx* out, GfxBackendType backend) {
     const SDL_WindowFlags gfx_flag = (backend == GFX_BACKEND_VULKAN)
                                    ? SDL_WINDOW_VULKAN : SDL_WINDOW_OPENGL;
     out->win = SDL_CreateWindow("ZoniStation One", 1280, 720,
-        gfx_flag | SDL_WINDOW_RESIZABLE);
+        gfx_flag | SDL_WINDOW_RESIZABLE | android_host_window_flags());
     if (out->win)
         SDL_SetWindowPosition(out->win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     if (!out->win) {
@@ -212,6 +228,15 @@ static bool create_gfx_window(SdlCtx* out, GfxBackendType backend) {
         return true;
     }
 
+#ifdef ZS1_NO_GL
+    /* Unreachable through pick_backend(), and a switch to OpenGL is refused by
+     * renderer_select_backend() before it gets here; kept so a caller that
+     * asks anyway gets an answer instead of a context nobody can drive. */
+    LOG_SYSTEM_ERROR("[SYSTEM] OpenGL is not compiled into this build");
+    SDL_DestroyWindow(out->win);
+    out->win = NULL;
+    return false;
+#else
     out->ctx = SDL_GL_CreateContext(out->win);
     if (!out->ctx) {
         LOG_SYSTEM_ERROR("[SYSTEM] SDL_GL_CreateContext: %s", SDL_GetError());
@@ -286,6 +311,7 @@ static bool create_gfx_window(SdlCtx* out, GfxBackendType backend) {
 
     check_gl_error("GLEW init");
     return true;
+#endif /* ZS1_NO_GL */
 }
 
 /* The window and its context, without ending the SDL session. */
@@ -296,6 +322,7 @@ static void destroy_gfx_window(SdlCtx* s) {
 
 static bool init_sdl(SdlCtx* out, GfxBackendType backend) {
     apply_gpu_preference();
+    android_host_window_hints();
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
         LOG_SYSTEM_ERROR("[SYSTEM] SDL_Init: %s", SDL_GetError());
@@ -673,6 +700,7 @@ static bool run_start_screen(SdlCtx* sdl, Interconnect* inter, GfxBackendType* b
     for (;;) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
+            android_host_process_event(&ev);
             controller_process_event(pad, &ev);
             debug_ui_process_event(&ev);
             if (ev.type == SDL_EVENT_QUIT) {
@@ -687,7 +715,7 @@ static bool run_start_screen(SdlCtx* sdl, Interconnect* inter, GfxBackendType* b
                 SDL_SetWindowFullscreen(sdl->win, !fs);
             }
         }
-        (void)debug_ui_filter_pad(controller_update(pad));
+        (void)debug_ui_filter_pad(android_host_filter_pad(controller_update(pad)));
 
         renderer_wait_frame_done(r);
         debug_ui_launcher_render();
@@ -753,6 +781,10 @@ int main(int argc, char* argv[]) {
     if (!parse_args(argc, argv, &args)) return 1;
 
     log_init();
+    /* Android: the working directory, its folders, the bundled fonts, logcat and
+     * zs1_env.txt, before anything opens a file or reads a ZS1_* variable. An
+     * empty stub everywhere else. */
+    if (!android_host_init()) return 1;
     if (getenv("ZS1_LOG_STDERR")) log_set_stderr_quiet(false);
     if (getenv("ZS1_LOG_TRACE"))  log_set_level(LOG_LEVEL_TRACE);
     /* ZS1_LOG_LEVEL=silent|error|warn|info|debug|trace — the level is a real
@@ -977,6 +1009,7 @@ int main(int argc, char* argv[]) {
 
     while (!quit) {
         while (SDL_PollEvent(&ev)) {
+            android_host_process_event(&ev);
             controller_process_event(&gamepad, &ev);
             debug_ui_process_event(&ev);
             if (ev.type == SDL_EVENT_QUIT) {
@@ -1116,7 +1149,8 @@ int main(int argc, char* argv[]) {
         /* The interface gets the word first: it navigates the quick menu with
          * it, and the game sees nothing pressed while a menu or a text field
          * has the input. */
-        sio_set_button_state(&inter.sio, debug_ui_filter_pad(controller_update(&gamepad)));
+        sio_set_button_state(&inter.sio,
+                             debug_ui_filter_pad(android_host_filter_pad(controller_update(&gamepad))));
         // Feed the sticks (raw -32768..32767) into the SIO analog bytes.
         sio_set_analog_state(&inter.sio, gamepad.left_x, gamepad.left_y,
                              gamepad.right_x, gamepad.right_y);

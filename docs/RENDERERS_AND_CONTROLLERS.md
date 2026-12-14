@@ -49,6 +49,19 @@ Two platform limits worth knowing before reporting a bug:
   the NVIDIA driver in dGPU mode, `vkCreateSwapchainKHR` returns `VK_ERROR_INITIALIZATION_FAILED`
   even though the surface reports itself supported.
 
+### Swapchain on a rotated surface (2026-12-14)
+
+Written for the Android build, generic in `vk_device.c`. The swapchain takes the identity transform
+whenever the surface offers it, instead of passing `currentTransform` through: on a portrait-native
+phone held sideways that transform is a 90-degree turn the application promises to have applied, and
+nothing here rotates. With the identity, the compositor turns the picture, Android answers every
+present with `VK_SUBOPTIMAL_KHR`, and `vk_swapchain_needs_rebuild()` ignores that one case
+(`transform_mismatch`, window size unchanged) instead of rebuilding and dropping the frame each time.
+`compositeAlpha` is the first mode the surface lists. `vk_swapchain_recover()` recreates the surface
+from the window when the swapchain can no longer be made on it (Android destroys it in the
+background), and the GPU thread skips frames while there is no swapchain. On a desktop
+`currentTransform` is the identity, so none of this changes what happens there.
+
 ## Controllers
 
 A DualShock 4 over USB or Bluetooth is picked up automatically, hot-plug included, and the keyboard
@@ -88,3 +101,12 @@ Button bits are the same in every region — the pad's bottom button is × (bit 
 ○ (bit 13) worldwide. What varies is the software: the PS1 shell and Japanese-developed titles confirm
 with ○, most Western ones with ×. `ZS1_PAD_SWAP_XO=1`, or the checkbox in the Controller window,
 swaps which physical button drives which bit if you prefer × to confirm everywhere.
+
+### Touch pad (Android, 2026-12-14)
+
+The Android app draws a pad over the gameplay shell (`src/android/touch_pad.c` for the logic,
+`android_ui.cpp` for the drawing; `docs/ANDROID.md`). Its buttons are merged into the same word as
+the keyboard and the pad (`android_host_filter_pad()` around `controller_update()`), before
+`debug_ui_filter_pad()`, so a menu or a text field still takes the input from all three. It is live
+only in the gameplay shell with the quick menu closed, and releases every finger when it stops being
+live. Digital only: no stick on screen.

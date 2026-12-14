@@ -7,10 +7,14 @@
  */
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
+#ifndef ZS1_NO_GL
 #include "imgui_impl_opengl3.h"
+#endif
 #include "imgui_internal.h"
 #include "debug_ui.h"
 #include "log.h"
+#include "android_host.h"
+#include "android_ui.h"
 #include <vector>
 #include <string>
 #include <mutex>
@@ -3756,6 +3760,8 @@ static void draw_host_hw_window(Interconnect* inter) {
         ImGui::PopStyleColor();
     }
 
+    android_ui_host_section();   /* the Android build's device section; empty elsewhere */
+
     ImGui::End();
 }
 
@@ -4171,15 +4177,21 @@ extern "C" void debug_ui_backend_init(SDL_Window* window, void* gl_context, int 
     if (backend == GFX_BACKEND_VULKAN) {
         ImGui_ImplSDL3_InitForVulkan(window);
     } else {
+#ifndef ZS1_NO_GL
         ImGui_ImplSDL3_InitForOpenGL(window, (SDL_GLContext)gl_context);
         ImGui_ImplOpenGL3_Init("#version 330");
+#else
+        (void)gl_context;   /* no OpenGL in this build: renderer.c never selects it */
+#endif
     }
 }
 
 extern "C" void debug_ui_backend_shutdown(void) {
     /* The Vulkan renderer half is shut down by its own backend, which owns the
      * device it was built against. */
+#ifndef ZS1_NO_GL
     if (s_gfx_backend != GFX_BACKEND_VULKAN) ImGui_ImplOpenGL3_Shutdown();
+#endif
     ImGui_ImplSDL3_Shutdown();
 }
 
@@ -6158,6 +6170,15 @@ static void ln_poll_dialog(void) {
         return;
     }
     if (path.empty()) return;   /* cancelled */
+    {
+        /* Android hands back a content:// URI, which fopen() cannot read: the
+         * file is copied into roms/ or games/ first (0 elsewhere: unchanged). */
+        char imported[1024];
+        const int r = android_host_import(path.c_str(), kind == 1 ? "roms" : "games",
+                                          imported, sizeof(imported));
+        if (r < 0) { gp_toast("Import failed", imported, ZS_CRIT); return; }
+        if (r > 0) path = imported;
+    }
     const char* sep = zs_last_sep(path.c_str());
     const char* file = sep ? sep + 1 : path.c_str();
     if (kind == 1) {
@@ -6559,11 +6580,18 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
         gp_handle_keys(inter);
         gp_sync_pause(inter);
         if (g_shell == SHELL_GAMEPLAY) draw_gameplay_shell(cpu, inter);
+        /* The Android touch pad: drawn and live only over the game itself, and
+         * its two interface keys act like Esc and the backquote. An empty stub
+         * on other platforms. */
+        const int touch = android_ui_frame(g_shell == SHELL_GAMEPLAY && !g_gp_menu_open);
+        if (touch & TP_ACTION_MENU)  (void)debug_ui_escape_pressed();
+        if (touch & TP_ACTION_DEBUG) { g_shell = SHELL_DEBUG; g_mode = MODE_HOST; g_layout_dirty = true; }
         vram_view_publish_hidden(inter);
         ImGui::Render();
         return;
     }
 
+    (void)android_ui_frame(false);   /* the workspace: no touch pad, every finger released */
     gp_sync_pause(inter);
     g_pad_prev = g_pad_word;   /* no stale edge when the gameplay shell returns */
 
@@ -6765,6 +6793,7 @@ extern "C" void* debug_ui_get_draw_data(void) {
     return ImGui::GetDrawData();
 }
 
+#ifndef ZS1_NO_GL
 /* Called from GPU thread to render ImGui onto the screen */
 extern "C" void imgui_render_draw_data(void* draw_data) {
     if (draw_data)
@@ -6775,6 +6804,7 @@ extern "C" void imgui_render_draw_data(void* draw_data) {
 extern "C" void imgui_opengl_new_frame(void) {
     ImGui_ImplOpenGL3_NewFrame();
 }
+#endif
 
 extern "C" void debug_ui_shutdown(void) {
     {

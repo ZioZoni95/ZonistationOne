@@ -7,6 +7,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-14: Android app, first version (branch `feature/android-support`)
+
+An Android build of the same emulator, aimed first at a Pixel 10: `android/` (Gradle, manifest,
+`ZoniStationActivity`, native CMake build of `src/`) and one new module, `src/android/`, that the rest
+of the tree reaches only through stubbed calls (`docs/ANDROID.md` lists them). Vulkan only
+(`ZS1_NO_GL` removes GLEW, `renderer_gl.c` and ImGui's GL backend). In the module: the working
+directory moved to the app's external files folder (so every relative path works unchanged), the
+bundled fonts copied out of the APK, every log line to logcat (tag `ZoniStation`) from the first one,
+`ZS1_*` variables read from `zs1_env.txt`, Back as Esc, fullscreen landscape, the system file picker's
+`content://` result copied into `roms/` or `games/`, a multi-touch pad over the gameplay shell (D-pad
+with diagonals, face buttons, shoulders, Select/Start, and Menu / Pad / Debug keys), and an Android
+section at the end of the Host HW card (device, SoC, Vulkan driver, thermal status and headroom,
+battery, folder, env file, live touch state).
+
+Three generic Vulkan fixes the phone needs, desktop behaviour unchanged (there `currentTransform` is
+the identity): the swapchain uses the identity transform when offered instead of `currentTransform`;
+a `VK_SUBOPTIMAL_KHR` that only reports that rotation no longer rebuilds the swapchain every frame;
+`compositeAlpha` is the first mode the surface supports; a lost surface is recreated from the window
+and a missing swapchain skips frames instead of acquiring from a null handle.
+
+**Checked:** desktop `make` with no warning from project sources (the three left are vendored Lua and
+ImGui, same as before the change); `make test` 12 of 12, the new `touch_pad_test` 24 checks; the
+desktop Vulkan backend starts the start screen under the validation layer with no VUID (llvmpipe,
+Xvfb); `android/app/jni/bin2h.cmake` gives the same bytes as `xxd -i` on a compiled shader; the
+`ZS1_NO_GL` paths of `main.c`, `renderer.c` and `debug_ui.cpp` compile. **Not checked:** the Android
+build (no Android SDK/NDK was installed in the session that wrote it), the APK on a phone,
+performance on the Pixel 10's driver, the touch pad by hand, the file picker import, a Bluetooth
+pad, the app going to the background and back.
+
 ### 2026-12-09: `os/` — the first piece of a console-style "ZoniStation OS", and `ZS1_SESSION`
 
 Discussed, not an image: a Linux system whose only program is the emulator. `os/zsos-session` is a

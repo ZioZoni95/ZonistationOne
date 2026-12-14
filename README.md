@@ -36,7 +36,8 @@ one machine is a sample, not a compatibility claim.
 
 ## Build
 
-Linux and Windows are both supported. Linux first; Windows is [below](#windows).
+Linux and Windows are both supported. Linux first; Windows is [below](#windows); an Android build
+is in progress ([below](#android)).
 
 ```sh
 sudo apt install build-essential libglew-dev libgl1-mesa-dev
@@ -87,10 +88,27 @@ needed to run it. Double-click it to get the start screen, or start it from a te
 as argument, as on Linux. `ZS1_GPU` has no effect on Windows; choose the GPU in Settings > System > Display > Graphics.
 `make hwtest` is Linux-only.
 
+### Android
+
+Started 2026-12-14 on branch `feature/android-support`, aimed first at a Pixel 10: an app with the
+same emulator, Vulkan only, a touch pad over the game, the Back key as Esc, and the debug workspace
+with an Android section (device, thermal headroom, battery, touch state). **Not built or run on a
+phone yet.** It needs the Android SDK and NDK 27.2 and the SDL3 source tree:
+
+```sh
+git clone --depth 1 --branch release-3.2.24 https://github.com/libsdl-org/SDL.git third_party/SDL
+cd android && ./gradlew assembleDebug
+```
+
+BIOS and discs go into the app's folder (`Android/data/io.github.ziozoni95.zonistation/files/roms`
+and `.../games`, reachable over USB), or are picked with "Browse..." and copied there. `ZS1_*`
+variables are read from `zs1_env.txt` in the same folder; the log also goes to logcat, tag
+`ZoniStation`. Everything else is in [docs/ANDROID.md](docs/ANDROID.md).
+
 ### Tests
 
 ```sh
-make test      # 11 unit test programs, no SDL, BIOS or disc needed
+make test      # 12 unit test programs, no SDL, BIOS or disc needed
 make hwtest    # 16 bare-metal checks run inside the emulator, on OpenGL and on Vulkan
 ```
 
@@ -192,6 +210,8 @@ The ones to know first; `CLAUDE.md` lists them all with their history.
 | `ZS1_CD_XA_HOLD=1`, `ZS1_MDEC_WRAP9=1`, `ZS1_FORCE_READBACK=1`, `ZS1_DISPLAY_LATCH=1` | Restore the older behaviour of one fix, for an A/B |
 | `ZS1_VK_VALIDATE=1`, `ZS1_GFX_SWITCH_TEST=<n>` | Vulkan validation layer, flip the renderer every `n` fields |
 | `ZS1_SCALE=<1..16>` | Internal resolution for this run (Vulkan), over the saved one |
+
+On Android these are read from `zs1_env.txt` in the app's folder, one `NAME=value` per line.
 
 **Never quote a speed figure from a run with `ZS1_LOG_STDERR`, debug logging, a Lua probe or a
 breakpoint active.** The instrumentation costs more than what it measures.
@@ -318,8 +338,10 @@ src/gpu/      GP0/GP1 handling, VRAM, and the renderer (renderer.c dispatches on
 src/gte/      the 22 GTE operations
 src/cdrom/    controller, commands, disc and ECM images, XA/CDDA audio
 src/spu/      24 voices, ADSR, reverb, DMA, IRQ, time-stretch
+src/android/  the Android app's platform layer, touch pad and Android debug section
 src/main.c    host shell: SDL, GL context, audio device, threads, frame pacing
-src/debug_ui.cpp  the ImGui interface (the only C++ in the tree)
+src/debug_ui.cpp  the ImGui interface (C++ with src/android/android_ui.cpp and the Vulkan ImGui bridge)
+android/      the Android app: Gradle project, manifest, activity, native CMake build
 tests/        unit tests (make test); tests/hw/ bare-metal checks (make hwtest)
 scripts/      Lua probes
 deploy/       k3d cluster, session image, ingress
