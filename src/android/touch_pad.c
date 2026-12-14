@@ -150,6 +150,7 @@ void touch_pad_config_default(TouchPadConfig* cfg) {
     cfg->opacity         = 0.45f;
     cfg->haptics         = true;
     cfg->hide_on_gamepad = true;
+    cfg->swap_cross_circle = false;
 }
 
 static void clamp_config(TouchPadConfig* cfg) {
@@ -200,6 +201,7 @@ int touch_pad_config_parse(const char* text, TouchPadConfig* cfg) {
         else if (!strcmp(key, "opacity"))         ok = parse_float(val, &cfg->opacity);
         else if (!strcmp(key, "haptics"))         ok = parse_bool(val, &cfg->haptics);
         else if (!strcmp(key, "hide_on_gamepad")) ok = parse_bool(val, &cfg->hide_on_gamepad);
+        else if (!strcmp(key, "swap_cross_circle")) ok = parse_bool(val, &cfg->swap_cross_circle);
         applied += ok ? 1 : 0;
     }
     clamp_config(cfg);
@@ -209,9 +211,9 @@ int touch_pad_config_parse(const char* text, TouchPadConfig* cfg) {
 int touch_pad_config_format(const TouchPadConfig* cfg, char* buf, size_t size) {
     return snprintf(buf, size,
                     "# ZoniStation One touch pad (Android)\n"
-                    "scale=%.2f\nopacity=%.2f\nhaptics=%d\nhide_on_gamepad=%d\n",
+                    "scale=%.2f\nopacity=%.2f\nhaptics=%d\nhide_on_gamepad=%d\nswap_cross_circle=%d\n",
                     (double)cfg->scale, (double)cfg->opacity,
-                    cfg->haptics ? 1 : 0, cfg->hide_on_gamepad ? 1 : 0);
+                    cfg->haptics ? 1 : 0, cfg->hide_on_gamepad ? 1 : 0, cfg->swap_cross_circle ? 1 : 0);
 }
 
 void touch_pad_set_config(const TouchPadConfig* cfg) {
@@ -386,6 +388,10 @@ uint16_t touch_pad_buttons(void) {
             if (c->action || !hit(c, fg->x, fg->y)) continue;
             b |= (c->shape == TP_SHAPE_DPAD) ? dpad_bits(c, fg->x, fg->y) : c->bits;
         }
+    }
+    if (s_cfg.swap_cross_circle) {
+        const uint16_t cross = (uint16_t)(b & TP_CROSS), circle = (uint16_t)(b & TP_CIRCLE);
+        b = (uint16_t)((b & ~(TP_CROSS | TP_CIRCLE)) | (cross ? TP_CIRCLE : 0) | (circle ? TP_CROSS : 0));
     }
     return b;
 }

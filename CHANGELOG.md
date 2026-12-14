@@ -7,6 +7,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-14: the controller window and the debug panels on a phone, and a Touch tab
+
+Reported on the phone: the debug windows could not be closed and opened, and the mapping covered only
+the keyboard and the controller.
+
+- **The Controller window** had a minimum size of 1040 x 560 at the display scale, wider than the
+  screen, so its title bar (and its close button) was off the edge. On touch it is now the safe area,
+  fixed, with a Close button of its own. The drawn pad is smaller and its note wraps, so the tabs keep
+  their width.
+- **Closing panels.** The workspace's panels and the log windows had a close button that the mode (or
+  the strip) opens again only on the next frame, or not at all. On touch they have none: the mode picks
+  the panels, and the log dock opens and closes whole from its strip. The desktop is unchanged.
+- **A Touch tab** next to Bindings, Pad mode and Device (touch builds only): size, opacity, vibration,
+  hide-on-controller, show the pad, and a new **Swap Cross / Circle for the touch pad**
+  (`swap_cross_circle` in `zs1_touch.txt`; the keyboard keeps its own flag). The drawn pad now also
+  lights for a finger, since the touch pad is merged into the word it shows.
+
+`touch_pad_test` 354 checks (a new swap test). Looked at in the scratch touch build at 2000x891: the
+window fits, Close and the four tabs are visible. Not checked: on the phone, a tap on each tab, and
+moving the on-screen controls, which this does not offer (size and opacity apply to the whole pad).
+
 ### 2026-12-14: the debug workspace on a phone held sideways
 
 Reported on the phone: the workspace showed almost nothing. Three causes, all in the touch layout:

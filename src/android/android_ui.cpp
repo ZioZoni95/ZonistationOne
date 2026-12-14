@@ -181,6 +181,7 @@ extern "C" void android_ui_touch_settings(void) {
     save |= ImGui::IsItemDeactivatedAfterEdit();
     if (ImGui::Checkbox("Vibrate on press", &cfg.haptics)) changed = save = true;
     if (ImGui::Checkbox("Hide when a controller is used", &cfg.hide_on_gamepad)) changed = save = true;
+    if (ImGui::Checkbox("Swap Cross / Circle", &cfg.swap_cross_circle)) changed = save = true;
     bool shown = touch_pad_visible();
     if (ImGui::Checkbox("Show the touch pad", &shown)) touch_pad_set_visible(shown);
     if (changed) touch_pad_set_config(&cfg);

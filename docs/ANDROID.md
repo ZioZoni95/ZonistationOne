@@ -97,7 +97,9 @@ compiled from the same SDL tree as `libSDL3.so`; the two must match.
   - a new press gives a short **vibration** (`View.performHapticFeedback`, the system's own setting
     applies).
   Size (0.6x-1.4x), opacity, vibration and auto-hide are in the quick menu, **Controllers** page, and
-  saved to `zs1_touch.txt` in the app folder (`scale=`, `opacity=`, `haptics=`, `hide_on_gamepad=`;
+  also **Swap Cross / Circle** for the touch pad, and the same settings are the **Touch** tab of the
+  workspace's Controller window; saved to `zs1_touch.txt` in the app folder (`scale=`, `opacity=`,
+  `haptics=`, `hide_on_gamepad=`, `swap_cross_circle=`;
   a value out of range is clamped, an unknown line is ignored).
 - **Back** is Esc: it opens and closes the quick menu.
 - **Variables.** There is no shell to set `ZS1_*` in front of the app, so `zs1_env.txt` in the same

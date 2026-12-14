@@ -412,7 +412,9 @@ static bool ws_begin(const char* name, bool* open = nullptr, ImGuiWindowFlags fl
         card_class.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoTabBar;
         ImGui::SetNextWindowClass(&card_class);
     }
-    return ImGui::Begin(name, open, flags);
+    /* A phone has no way to open a panel again once its tab is closed (the mode
+     * decides which panels exist), so a touch panel has no close button. */
+    return ImGui::Begin(name, g_touch ? nullptr : open, flags);
 }
 
 // ---------------------------------------------------------------------------
@@ -964,7 +966,8 @@ static void draw_component_log_window(LogComponent& comp) {
     if (!comp.is_open) return;
 
     ImGui::SetNextWindowSize(ImVec2(500, 300), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(comp.name, &comp.is_open)) { ImGui::End(); return; }
+    /* On touch the log dock opens and closes whole, from the strip: no per-tab close. */
+    if (!ImGui::Begin(comp.name, g_touch ? nullptr : &comp.is_open)) { ImGui::End(); return; }
 
     if (ImGui::Button("Clear")) {
         std::lock_guard<std::mutex> lock(g_log_mutex);
@@ -3489,21 +3492,42 @@ static int draw_dualshock(Controller* ctrl, uint16_t state, SioPadMode mode, flo
 static void draw_controller_mapping_window() {
     if (!g_show_controller_mapping) return;
 
+    /* A phone: the window is the safe area, fixed, with its own Close button. Its
+     * desktop minimum (1040 x 560 at the display scale) is wider than the screen, which
+     * put the title bar, and the way to close it, off the edge. */
+    ImGuiWindowFlags cwin_flags = ImGuiWindowFlags_NoCollapse;
+    if (g_touch) {
+        ImVec2 a0, a1;
+        safe_work_rect(&a0, &a1);
+        ImGui::SetNextWindowPos(a0);
+        ImGui::SetNextWindowSize(ImVec2(a1.x - a0.x, a1.y - a0.y));
+        cwin_flags |= ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar |
+                      ImGuiWindowFlags_NoSavedSettings;
+    } else
     ImGui::SetNextWindowSize(ImVec2(1040.0f * g_ui_scale, 600.0f * g_ui_scale), ImGuiCond_FirstUseEver);
     /* A size saved in imgui.ini from the old two-column layout would clip the
      * bindings table; the window cannot be made narrower than it needs. */
-    {
+    if (!g_touch) {
         /* Centred each time it opens: a position saved in imgui.ini put it over
          * the mode rail, hiding the rail's labels while the window was up. */
         ImGuiViewport* cv = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(ImVec2(cv->WorkPos.x + cv->WorkSize.x * 0.5f, cv->WorkPos.y + cv->WorkSize.y * 0.5f),
                                 ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     }
-    ImGui::SetNextWindowSizeConstraints(ImVec2(1040.0f * g_ui_scale, 560.0f * g_ui_scale),
-                                        ImVec2(FLT_MAX, FLT_MAX));
-    if (!ImGui::Begin("Controller", &g_show_controller_mapping, ImGuiWindowFlags_NoCollapse)) {
+    if (!g_touch)
+        ImGui::SetNextWindowSizeConstraints(ImVec2(1040.0f * g_ui_scale, 560.0f * g_ui_scale),
+                                            ImVec2(FLT_MAX, FLT_MAX));
+    if (!ImGui::Begin("Controller", g_touch ? nullptr : &g_show_controller_mapping, cwin_flags)) {
         ImGui::End();
         return;
+    }
+    if (g_touch) {
+        const float bw = 132.0f * g_ui_scale;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Controller");
+        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - bw);
+        if (ImGui::Button("Close", ImVec2(bw, 0.0f))) g_show_controller_mapping = false;
+        ImGui::Separator();
     }
 
     Controller* ctrl = controller_get_active();
@@ -3515,17 +3539,22 @@ static void draw_controller_mapping_window() {
 
     /* One read per frame, shared by the drawing and the readouts: the word here
      * is the same one the SIO hands the game. */
-    uint16_t state = controller_update(ctrl);
+    /* The touch pad is part of what the game is told (nothing off Android), so the
+     * drawn pad lights for a finger as for a key. */
+    uint16_t state = android_host_filter_pad(controller_update(ctrl));
     SioPadMode mode = sio_get_pad_mode(nullptr);
 
     /* --- left column: the pad --- */
     ImGui::BeginGroup();
     card_header_icon("Pad", ZS_PS_BLUE, draw_icon_pad);
-    draw_dualshock(ctrl, state, mode, g_ui_scale * 1.0f);
+    draw_dualshock(ctrl, state, mode, g_ui_scale * (g_touch ? 0.8f : 1.0f));   /* leaves the tabs their width on a phone */
 
     ImGui::PushStyleColor(ImGuiCol_Text, ZS_FAINT);
+    /* An unwrapped line sets the left column's width; on a phone it would take the tabs' room. */
+    if (g_touch) ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetWindowWidth() * 0.34f);
     ImGui::TextWrapped("Lit controls are pressed right now. The key on each one is its binding; "
                        "click a control to change it.");
+    if (g_touch) ImGui::PopTextWrapPos();
     ImGui::PopStyleColor();
     ImGui::EndGroup();
 
@@ -3674,6 +3703,13 @@ static void draw_controller_mapping_window() {
                 gp_row("Rumble", b, (m1 || m2) ? ZS_WARN : ZS_FAINT);
                 ImGui::EndTable();
             }
+            ImGui::EndTabItem();
+        }
+        /* The touch pad has no key to bind: its own settings are one tab here, as the
+         * keyboard's bindings are. Only where there is a touch pad. */
+        if (g_touch && ImGui::BeginTabItem("Touch")) {
+            ImGui::Dummy(ImVec2(0, 4));
+            android_ui_touch_settings();
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

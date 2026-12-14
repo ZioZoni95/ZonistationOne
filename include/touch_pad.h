@@ -71,6 +71,7 @@ typedef struct {
     float opacity;          /* drawing only, TOUCH_PAD_OPACITY_MIN..1 */
     bool  haptics;          /* a short tick on every new press */
     bool  hide_on_gamepad;  /* a physical pad's input hides the touch pad */
+    bool  swap_cross_circle; /* Cross sends Circle and the other way round (the keyboard has its own) */
 } TouchPadConfig;
 
 #define TOUCH_PAD_SCALE_MIN    0.6f

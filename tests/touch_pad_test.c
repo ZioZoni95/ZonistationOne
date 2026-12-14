@@ -128,6 +128,39 @@ static void test_layout_shapes(void) {
         }
 }
 
+/* Swap Cross / Circle for the touch pad: the keyboard and pad have their own flag. */
+static void test_swap_cross_circle(void) {
+    touch_pad_init();
+    touch_pad_set_view(2000.0f, 900.0f, true);
+    const TouchControl* cross = find_label("Cross");
+    const TouchControl* circle = find_label("Circle");
+    const TouchControl* sq = find_label("Square");
+    TouchPadConfig cfg;
+    touch_pad_config_default(&cfg);
+    CHECK(!cfg.swap_cross_circle, "off by default");
+    cfg.swap_cross_circle = true;
+    touch_pad_set_config(&cfg);
+    touch_pad_release_all();
+    touch_pad_finger_down(1, cross->x, cross->y);
+    CHECK(touch_pad_buttons() == TP_CIRCLE, "swapped: Cross sends Circle");
+    touch_pad_release_all();
+    touch_pad_finger_down(1, circle->x, circle->y);
+    CHECK(touch_pad_buttons() == TP_CROSS, "swapped: Circle sends Cross");
+    touch_pad_release_all();
+    touch_pad_finger_down(1, sq->x, sq->y);
+    CHECK(touch_pad_buttons() == TP_SQUARE, "swapped: Square is untouched");
+    touch_pad_release_all();
+    const float mx = (cross->x + circle->x) * 0.5f, my = (cross->y + circle->y) * 0.5f;
+    touch_pad_finger_down(1, mx, my);
+    CHECK(touch_pad_buttons() == (TP_CROSS | TP_CIRCLE), "swapped: the pair press is still both");
+    touch_pad_release_all();
+    cfg.swap_cross_circle = false;
+    touch_pad_set_config(&cfg);
+    touch_pad_finger_down(1, cross->x, cross->y);
+    CHECK(touch_pad_buttons() == TP_CROSS, "turned off again: Cross is Cross");
+    touch_pad_release_all();
+}
+
 static void test_target_size(void) {
     reset();
     const TouchControl* c;
@@ -351,7 +384,7 @@ static void test_config(void) {
 
     int n = touch_pad_config_parse("# comment\r\n  scale = 1.25 \r\nopacity=0.8\r\n\r\nhaptics=off\r\n"
                                    "hide_on_gamepad = 0 # trailing\r\nfuture_key=7\r\n", &c);
-    CHECK(n == 4, "four keys applied, got %d", n);
+    CHECK(n == 4, "four keys applied, got %d", n);   /* swap_cross_circle was not in the text */
     CHECK(c.scale == 1.25f && c.opacity == 0.8f && !c.haptics && !c.hide_on_gamepad,
           "CRLF, spaces, comments and unknown keys are handled");
 
@@ -367,16 +400,16 @@ static void test_config(void) {
     CHECK(c.scale == TOUCH_PAD_SCALE_MIN, "NaN is not a value");
     CHECK(touch_pad_config_parse(NULL, &c) == 0, "no text, no change");
 
-    TouchPadConfig a = { 0.85f, 0.6f, false, true }, b;
+    TouchPadConfig a = { 0.85f, 0.6f, false, true, true }, b;
     char buf[256];
     const int len = touch_pad_config_format(&a, buf, sizeof buf);
     CHECK(len > 0 && (size_t)len < sizeof buf, "the file text fits");
     touch_pad_config_default(&b);
     n = touch_pad_config_parse(buf, &b);
-    CHECK(n == 4 && b.scale == 0.85f && b.opacity == 0.6f && !b.haptics && b.hide_on_gamepad,
+    CHECK(n == 5 && b.scale == 0.85f && b.opacity == 0.6f && !b.haptics && b.hide_on_gamepad && b.swap_cross_circle,
           "what is written reads back the same");
 
-    TouchPadConfig wild = { 5.0f, 0.0f, true, true };
+    TouchPadConfig wild = { 5.0f, 0.0f, true, true, false };
     touch_pad_set_config(&wild);
     CHECK(touch_pad_config()->scale == TOUCH_PAD_SCALE_MAX && touch_pad_config()->opacity == TOUCH_PAD_OPACITY_MIN,
           "set_config clamps too");
@@ -390,6 +423,7 @@ int main(void) {
     test_auto_hide();
     test_haptics();
     test_config();
+    test_swap_cross_circle();
     test_target_size();
     test_scale_and_safe_area();
     test_layout_shapes();
