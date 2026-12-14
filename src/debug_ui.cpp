@@ -398,7 +398,13 @@ static void micro_label(const char* text) {
  * is a card and has no tab: NoTabBar also takes away the small dock-menu triangle
  * that AutoHideTabBar leaves in the corner. The log windows do not use this; they
  * share a node and keep their tabs. */
+static const char* g_touch_focus = nullptr;   /* the panel whose tab a phone layout rebuild selects */
+static int         g_touch_focus_n = 0;       /* for this many frames: the tab bar does not exist on the first */
 static bool ws_begin(const char* name, bool* open = nullptr, ImGuiWindowFlags flags = 0) {
+    if (g_touch && g_touch_focus && g_touch_focus_n > 0 && !strcmp(g_touch_focus, name)) {
+        ImGui::SetNextWindowFocus();
+        g_touch_focus_n--;
+    }
     /* On a phone the mode's panels share one node and the tabs are how one
      * moves between them (rebuild_layout), so they keep their tab bar. */
     if (!g_touch) {
@@ -2096,11 +2102,16 @@ static const char* host_short_gpu(void) {
 
 static void draw_machine_bar(Cpu* cpu, Interconnect* inter) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, zs_mix(ZS_GROUND, ZS_PANEL, 0.85f));
-    ImGui::BeginChild("##MachineBar", ImVec2(0, 52), false, ImGuiWindowFlags_NoScrollbar);
+    /* A phone is ~411 dp tall held sideways: the chrome (this bar, the mode bar,
+     * the log strip) has to leave room for the panel, so on touch the bar is
+     * 46 dp and its buttons are one line tall. The 52 is pixels on the desktop. */
+    const float mbar_h = g_touch ? 46.0f * g_ui_scale : 52.0f;
+    ImGui::BeginChild("##MachineBar", ImVec2(0, mbar_h), false, ImGuiWindowFlags_NoScrollbar);
+    if (g_touch) ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14.0f * g_ui_scale, 5.0f * g_ui_scale));
 
     // A flat surface with a hairline under it: the bar is chrome, not a feature.
     ImVec2 p0 = ImGui::GetCursorScreenPos();
-    ImVec2 p1 = ImVec2(p0.x + ImGui::GetContentRegionAvail().x, p0.y + 52.0f);
+    ImVec2 p1 = ImVec2(p0.x + ImGui::GetContentRegionAvail().x, p0.y + mbar_h);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(p0, p1, ImGui::GetColorU32(ZS_PANEL));
     dl->AddLine(ImVec2(p0.x, p1.y - 1.0f), ImVec2(p1.x, p1.y - 1.0f), ImGui::GetColorU32(ZS_LINE), 1.0f);
@@ -2285,6 +2296,7 @@ static void draw_machine_bar(Cpu* cpu, Interconnect* inter) {
         vital("Drift", dbuf, dcol, 0.5f + (float)(g_vit_drift / 4.0), dcol);
     }
 
+    if (g_touch) ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::PopStyleColor();
 }
@@ -2315,7 +2327,7 @@ static void draw_mode_icon(ImDrawList* dl, int i, ImVec2 c, float r, ImU32 col, 
  * and key in a tooltip. */
 static void draw_mode_bar(void) {
     const float s = g_ui_scale;
-    const float h = 54.0f * s;
+    const float h = (g_touch ? 48.0f : 54.0f) * s;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
     ImGui::BeginChild("##ModeBar", ImVec2(0, h), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
@@ -4071,7 +4083,7 @@ static void draw_log_strip(float h) {
         errs = g_log_errors; warns = g_log_warns; lvl = g_log_last_level; cat = g_log_last_cat;
         snprintf(last, sizeof(last), "%s", g_log_last);
     }
-    if (errs > 0 && !g_log_auto_opened) { g_log_auto_opened = true; if (!g_log_dock_open) log_dock_set(true); }
+    if (errs > 0 && !g_log_auto_opened && !g_touch) { g_log_auto_opened = true; if (!g_log_dock_open) log_dock_set(true); }
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ZS_PANEL);
     ImGui::BeginChild("##LogStrip", ImVec2(0, h), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
@@ -4194,6 +4206,7 @@ static void rebuild_layout(ImGuiID dockspace_id) {
             for (auto& comp : g_log_components)
                 ImGui::DockBuilderDockWindow(comp.name, root);
         ImGui::DockBuilderFinish(dockspace_id);
+        g_touch_focus = body; g_touch_focus_n = 4;   /* the work first: the last panel docked would be selected */
         return;
     }
 
@@ -6870,8 +6883,13 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
 
     // --- Host window: machine bar on top, the mode dockspace below it ---
     ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(viewport->WorkPos);
-    ImGui::SetNextWindowSize(viewport->WorkSize);
+    ImVec2 ws0, ws1;
+    safe_work_rect(&ws0, &ws1);   /* the whole work area on the desktop; a phone keeps out of the cutout */
+    if (g_touch) ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->WorkPos,
+                     ImVec2(viewport->WorkPos.x + viewport->WorkSize.x, viewport->WorkPos.y + viewport->WorkSize.y),
+                     ImGui::GetColorU32(ZS_GROUND));
+    ImGui::SetNextWindowPos(ws0);
+    ImGui::SetNextWindowSize(ImVec2(ws1.x - ws0.x, ws1.y - ws0.y));
     ImGui::SetNextWindowViewport(viewport->ID);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
@@ -6887,8 +6905,8 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
     // One flat ground. The four-corner boot-screen gradient that used to be here
     // was dark by construction, which a pale theme cannot have under it.
     ImDrawList* bg_dl = ImGui::GetWindowDrawList();
-    ImVec2 vp_p0 = viewport->WorkPos;
-    ImVec2 vp_p1 = ImVec2(vp_p0.x + viewport->WorkSize.x, vp_p0.y + viewport->WorkSize.y);
+    ImVec2 vp_p0 = ws0;
+    ImVec2 vp_p1 = ws1;
     bg_dl->AddRectFilled(vp_p0, vp_p1, ImGui::GetColorU32(ZS_GROUND));
 
     draw_machine_bar(cpu, inter);
@@ -6896,7 +6914,7 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
     ImGuiID dockspace_id = ImGui::GetID("MainDockSpace");
     draw_mode_bar();
 
-    const float log_strip_h = 40.0f * g_ui_scale;
+    const float log_strip_h = (g_touch ? 34.0f : 40.0f) * g_ui_scale;
     /* The strip and the item spacing above and below the dockspace come out of its
      * height, or the host window overflows by a few pixels and grows a scrollbar. */
     const float dock_margin = 14.0f * g_ui_scale;

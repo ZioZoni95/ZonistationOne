@@ -7,6 +7,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-14: the debug workspace on a phone held sideways
+
+Reported on the phone: the workspace showed almost nothing. Three causes, all in the touch layout:
+
+- The chrome used up the screen. The machine bar was a fixed 52 px while its buttons, scaled for the
+  phone, were taller, so the mode bar overlapped and cut it; with the mode bar, the log strip and the
+  tab row, little was left for the panel. On touch the machine bar is 46 dp with one-line buttons, the
+  mode bar 48 dp and the log strip 34 dp.
+- The workspace ignored the safe area. The dock host now takes the safe rectangle (the whole work area
+  on the desktop, unchanged) and the ground is painted behind the cutout.
+- The tab shown was the last one docked, so it was the inspector or, once the first ERROR had opened
+  the log dock, a log. The first ERROR no longer opens the log dock on touch, and after a layout
+  rebuild the mode's own panel is selected (the request is repeated for four frames, because the tab
+  bar does not exist on the first).
+
+Checked on the desktop in a scratch copy forced to touch, 2000x891 at scale 2.2 with a side cutout:
+before, the bar was cut and the inspector was the shown tab; after, the bar is whole, the Pipeline view
+is the shown tab and the panel has the room. `make` adds no warning, `make test` passes 18 of 18, the
+APK rebuilds. Not checked: on the phone, and the other eight view modes' content at this size (only the
+layout around them was looked at).
+
 ### 2026-12-14: touch scrolling works from anywhere on the content, not only the scrollbar
 
 Reported on the first phone run: a list scrolled only by its scrollbar. Cause: pressing on text or on
