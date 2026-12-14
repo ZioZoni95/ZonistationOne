@@ -108,7 +108,7 @@ variables are read from `zs1_env.txt` in the same folder; the log also goes to l
 ### Tests
 
 ```sh
-make test      # 12 unit test programs, no SDL, BIOS or disc needed
+make test      # 18 unit test programs, no SDL, BIOS or disc needed
 make hwtest    # 16 bare-metal checks run inside the emulator, on OpenGL and on Vulkan
 ```
 

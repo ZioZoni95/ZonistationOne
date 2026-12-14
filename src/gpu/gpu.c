@@ -295,6 +295,12 @@ static void gp1_reset(Gpu* gpu, uint32_t value) {
     (void)value;
     LOG_GPU_DEBUG("[GPU] GPU: Soft Reset (GP1 0x00)");
     gpu_soft_reset(gpu);
+    /* The reset includes "GP1(02h) ;ack irq (0)" (psx-spx-docs/docs/
+     * graphicsprocessingunitgpu.md:611). Clearing GPUSTAT.24 alone left the
+     * edge-triggered line high, so the first GP0(1Fh) after a reset made no
+     * edge and IRQ1 was never seen. */
+    if (gpu->inter)
+        interconnect_set_irq_line(gpu->inter, IRQ_GPU, false);
 }
 
 static void gp1_reset_command_buffer(Gpu* gpu, uint32_t value) {
@@ -526,8 +532,10 @@ uint32_t gpu_read_status(Gpu* gpu) {
     r |= ((uint32_t)gpu->display_disabled) << 23;
     // Bit 24: GPU IRQ flag — use actual state (cleared by GP1(02))
     r |= ((uint32_t)gpu->interrupt) << 24;
-    // DMA request (bit 25)
-    if (gpu->dma_setting != GPU_DMA_Off) r |= (1 << 25);
+    /* Bit 25 is set only by the switch below. It used to be forced to 1 here
+     * for every direction but Off, so in direction 3 it read 1 with no
+     * VRAM->CPU read pending, where it is "Same as RFFL" (GPUSTAT.27,
+     * psx-spx-docs/docs/graphicsprocessingunitgpu.md:880-884). */
     // GPU-1 FIX: Correct ready bits and DMA request per GPUSTAT spec.
 
     // Bit 26: Ready to receive Cmd Word — always 1 (synchronous emulator, never busy).

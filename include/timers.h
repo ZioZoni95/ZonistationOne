@@ -85,6 +85,12 @@ typedef struct {
 // --- Timer/IRQ/Mode Constants ---
 #define TIMER_COUNT_TO_OVERFLOW  0
 #define TIMER_COUNT_TO_TARGET    1
+/* counter_state: a COUNT (or TARGET) write left the counter at or above the
+ * target with ZRET set, so it runs to FFFFh and wraps once before the target
+ * is used (psx-spx timers.md:24-26). irq_state: 1 once a one-shot timer has
+ * fired, until the next MODE write (:55-58). Both reuse fields the savestate
+ * already carries, so the Timer layout is unchanged. */
+#define TIMER_WRAP_FIRST         2
 #define TIMER0_IRQ  4
 #define TIMER1_IRQ  5
 #define TIMER2_IRQ  6

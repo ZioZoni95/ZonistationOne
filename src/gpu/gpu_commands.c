@@ -479,8 +479,10 @@ static void gp0_draw_mode(Gpu* gpu) {
     switch ((value >> 7) & 3) {
         case 0: gpu->texture_depth = T4Bit;  break;
         case 1: gpu->texture_depth = T8Bit;  break;
-        case 2: gpu->texture_depth = T15Bit; break;
-        default: LOG_GPU_WARN("[GPU] GP0(E1) unknown texture depth %d", (value >> 7) & 3); break;
+        /* "Texture page colors setting 3 (reserved) is same as setting 2
+         * (15bit)" (psx-spx-docs/docs/graphicsprocessingunitgpu.md:396). It used
+         * to keep the previous depth, unlike the tpage attribute path above. */
+        default: gpu->texture_depth = T15Bit; break;
     }
     gpu->dithering                  = ((value >> 9) & 1) != 0;
     gpu->draw_to_display            = ((value >> 10) & 1) != 0;

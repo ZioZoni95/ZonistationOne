@@ -7,6 +7,47 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-14: six new unit tests from psx-spx, and the defects they found
+
+`make test` goes from 12 to 18 programs. Each new test drives its subsystem through the registers,
+the way software does, and cites the `psx-spx-docs/` line behind every assertion:
+`gte_test` (123 checks: register widths, FIFOs, LZCR, every op's flags and saturation, RTPS/RTPT
+against an independent UNR-division model, MVMVA's FLAG reset and its broken FC form, cycle costs),
+`timers_test` (50: counting, sources, sync modes, target/overflow, one-shot, repeat, pulse, toggle,
+mode read/write), `bus_test` (43: segment mirrors, RAM mirroring, I/O routing, I_STAT/I_MASK),
+`sio_test` (55: digital/analog/stick pad, config mode and watchdog, memory card read/write/ID and
+their error answers), `cpu_exec_test` (57: load delay, all 16 LWL/LWR pairings, overflow traps,
+DIV by zero, branch/link rules, exceptions and the SR stack, RFE, address errors, cache isolation),
+`gpu_test` (154: GPUSTAT bit by bit, GP1(00h)..(10h), GP0(E1h)..(E6h), every command's length,
+fill/copy/upload/readback masking, wrapping and mask bit, IRQ1).
+
+The tests found eleven defects; all are fixed to the cited line:
+
+- **Timers** (`timers.c`, `timers.h`): a mode read cleared the clock-source bits 8-9 and rebuilt
+  INTF (bit 10) with the wrong polarity — it is active-low and set by the mode write
+  (`timers.md`); a target IRQ fired only with reset-at-target set; a COUNT written above the target
+  in reset-at-target mode now runs to FFFFh and wraps once before it matches (`TIMER_WRAP_FIRST`);
+  a one-shot IRQ cleared the IRQ-enable bits instead of only staying silent until the next mode
+  write; toggle mode now flips INTF on each event and requests the IRQ on the 1->0 edge; a target
+  of 0 never matches (psx-spx is silent there; this follows PCSX-Redux's `psxcounters.cc`). The `Timer` struct layout is unchanged (savestate v12 is still read).
+- **SIO** (`sio.c`): LED=Green (stick mode) now re-arranges L1, Square, Triangle, R1 and R2 as
+  documented (`controllersandmemorycards.md:487`) — before only L3/R3 were handled; a memory card
+  write to a sector out of range answers FFh, not the 4Eh of a checksum error (`:2389`).
+- **GPU** (`gpu.c`, `gpu_commands.c`): GP1(00h) now lowers the IRQ1 line as well as GPUSTAT.24 (the
+  reset includes the acknowledge, `graphicsprocessingunitgpu.md:611`; the next GP0(1Fh) made no
+  edge); GPUSTAT.25 is no longer forced to 1 for every DMA direction — in direction 3 it follows
+  bit 27 (`:880-884`); GP0(E1h) with texture depth 3 means 15 bit (`:396`) instead of keeping the
+  previous depth.
+
+**Checked:** `make test` 18 of 18; `make` with no warning from project sources (the vendored Lua
+one at link time is unchanged). **Not checked:** none of the timer, SIO or GPU fixes has been run
+against a BIOS or a game. The stick-mode button layout is what Ace Combat 2 is documented to want,
+and it changes what that game sees in stick mode: re-check its controls there. Two documented
+differences are pinned by the tests rather than changed: the I_STAT acknowledge re-arms a line that
+is still high, and GP1(00h) leaves the drawing area at full VRAM instead of 0 (`:621`). A reset-at-
+target period stays `target` cycles; PCSX-Redux uses a slightly longer one (the counter dwells at
+the target), which changes emulated timing and needs a run to decide.
+
 ### 2026-12-14: Android app, first version (branch `feature/android-support`)
 
 An Android build of the same emulator, aimed first at a Pixel 10: `android/` (Gradle, manifest,
