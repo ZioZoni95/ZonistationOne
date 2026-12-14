@@ -81,14 +81,14 @@ static void layout(void) {
     float kmax = (aw - 0.16f * u) / 0.87f;
     if (!portrait) {
         /* Analog modes: the Select/Start row grows by L3 and R3 on each side,
-         * and the two sticks need room between the D-pad and the face diamond
-         * (at least 0.24 u across each, which is what 0.78 u of that gap and
-         * the 0.8625 k the two clusters take add up to). */
+         * and the right stick needs room between the left stick (which takes the
+         * D-pad's place) and the face diamond: at least 0.24 u across, which is what
+         * 0.5 u of that gap and the 0.8625 k the two clusters take add up to. */
         const float k_ss   = s_analog ? (0.5f * aw - 0.06f * u) / 0.693f
                                       : (0.5f * aw - 0.06f * u) / 0.455f;
         const float k_keys = (0.5f * aw - 0.392f * u) / 0.273f;
         const float k_vert = (ah - 0.16f * u) / 0.68f;
-        const float k_stk  = (aw - 0.78f * u) / 0.8625f;
+        const float k_stk  = (aw - 0.5f * u) / 0.8625f;
         if (k_ss < kmax)   kmax = k_ss;
         if (k_keys < kmax) kmax = k_keys;
         if (k_vert < kmax) kmax = k_vert;
@@ -104,7 +104,10 @@ static void layout(void) {
     const float dpad_d = 0.40f * k;
     const float base_y = B - m - 0.5f * dpad_d - 0.02f * u;
     const float dpad_x = L + m + 0.04f * u + 0.5f * dpad_d;
-    ADD(TP_SHAPE_DPAD, dpad_x, base_y, dpad_d, dpad_d, TP_UP | TP_DOWN | TP_LEFT | TP_RIGHT, 0, "D-pad");
+    /* In an analog mode the left stick takes the D-pad's place, same size and
+     * same reach (see below); the D-pad is back one tap of the Analog key away. */
+    if (!s_analog)
+        ADD(TP_SHAPE_DPAD, dpad_x, base_y, dpad_d, dpad_d, TP_UP | TP_DOWN | TP_LEFT | TP_RIGHT, 0, "D-pad");
 
     const float face_d = 0.13f * k, face_o = 0.135f * k;
     const float face_x = R - m - 0.02f * u - face_o - 0.5f * face_d;
@@ -117,7 +120,7 @@ static void layout(void) {
     const float ss_d = 0.10f * k, ss_o = 0.12f * k;
     const float ik_w = 0.14f * u, ik_h = 0.115f * u, ik_o = 0.17f * u;   /* 48 dp tall to touch on a phone */
     float sh_y, ss_y, ik_y;
-    float stk_d = 0.0f, stk_lx = 0.0f, stk_rx = 0.0f, stk_y = 0.0f;
+    float stk_d = 0.0f, stk_rx = 0.0f, stk_y = 0.0f;   /* the right stick; the left one sits where the D-pad would */
 
     if (!portrait) {
         /* Shoulders in the top corners, L2/R2 on the edge, L1/R1 below them;
@@ -133,12 +136,11 @@ static void layout(void) {
                             cx + ss_o + 0.6f * ss_d <= face_reach - 0.02f * u;
         ss_y = bottom ? B - m - 0.5f * ss_d : T + m + ik_h + g + 0.5f * ss_d;
         if (s_analog) {
-            /* Between the two clusters, on their baseline, centred in the gap. */
+            /* The right stick between the left one (the D-pad's spot) and the
+             * diamond, on their baseline, centred in the gap. */
             const float gl = dpad_reach + 0.02f * u, gr = face_reach - 0.02f * u;
-            stk_d = fminf(0.36f * u, (gr - gl - 0.04f * u) / 2.3f);
-            const float hs = 0.575f * stk_d + 0.02f * u;
-            stk_lx = 0.5f * (gl + gr) - hs;
-            stk_rx = 0.5f * (gl + gr) + hs;
+            stk_d  = fminf(dpad_d, (gr - gl - 0.04f * u) / 1.15f);   /* never bigger than the left one */
+            stk_rx = 0.5f * (gl + gr);
             stk_y  = base_y;
         }
     } else {
@@ -147,10 +149,9 @@ static void layout(void) {
          * on top. */
         ss_y = base_y - 0.5f * dpad_d - g - 0.6f * ss_d;
         if (s_analog) {
-            /* A row of two sticks above the D-pad and the diamond, over their
-             * columns; Select/Start and everything above move up by its height. */
-            stk_d  = fminf(0.8f * dpad_d, 0.85f * (face_x - dpad_x) / 1.15f);
-            stk_lx = dpad_x;
+            /* The right stick in a row above the diamond; Select/Start and
+             * everything above move up by its height. */
+            stk_d  = 0.8f * dpad_d;
             stk_rx = face_x;
             stk_y  = base_y - 0.235f * k - g - 0.575f * stk_d;
             ss_y   = stk_y - 0.575f * stk_d - g - 0.6f * ss_d;
@@ -170,7 +171,7 @@ static void layout(void) {
     if (s_analog) {
         ADD(TP_SHAPE_CIRCLE, cx - 3.0f * ss_o, ss_y, ss_d, ss_d, TP_L3, 0, "L3");
         ADD(TP_SHAPE_CIRCLE, cx + 3.0f * ss_o, ss_y, ss_d, ss_d, TP_R3, 0, "R3");
-        ADD_STICK(stk_lx, stk_y, stk_d, 0, "L");
+        ADD_STICK(dpad_x, base_y, dpad_d, 0, "L");
         ADD_STICK(stk_rx, stk_y, stk_d, 1, "R");
     }
 
