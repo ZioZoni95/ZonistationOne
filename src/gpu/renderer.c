@@ -32,9 +32,18 @@
  * the dispatcher needs a way to reach the backend without one. */
 static const GfxBackend* s_active = NULL;
 
+/* ZS1_NO_GL: a build without the OpenGL backend at all. Android sets it — there
+ * is no desktop OpenGL 3.3 Core and no GLEW there, only OpenGL ES — so the GL
+ * case below reports itself unavailable, exactly as Vulkan does in a build
+ * without its headers, and every caller that falls back to GL already handles
+ * that answer. */
 const GfxBackend* gfx_backend_get(GfxBackendType type) {
     switch (type) {
+#ifdef ZS1_NO_GL
+        case GFX_BACKEND_GL33:   return NULL;
+#else
         case GFX_BACKEND_GL33:   return &gfx_backend_gl33;
+#endif
 #ifdef ENABLE_VULKAN
         case GFX_BACKEND_VULKAN: return &gfx_backend_vulkan;
 #else
@@ -46,7 +55,11 @@ const GfxBackend* gfx_backend_get(GfxBackendType type) {
 
 const char* gfx_backend_unavailable_reason(GfxBackendType type) {
     switch (type) {
+#ifdef ZS1_NO_GL
+        case GFX_BACKEND_GL33:   return "not compiled in — this build has no desktop OpenGL (Android: Vulkan only)";
+#else
         case GFX_BACKEND_GL33:   return NULL;
+#endif
 #ifdef ENABLE_VULKAN
         case GFX_BACKEND_VULKAN: return NULL;
 #else
@@ -79,8 +92,13 @@ bool renderer_init_ex(Renderer* renderer, SDL_Window* window, const GfxDeviceReq
     if (!renderer) return false;
     /* Nobody called renderer_select_backend(): take the one that is always
      * there rather than failing, so an older caller still boots. */
+#ifdef ZS1_NO_GL
+    if (!renderer->vt && !renderer_select_backend(renderer, GFX_BACKEND_VULKAN))
+        return false;
+#else
     if (!renderer->vt && !renderer_select_backend(renderer, GFX_BACKEND_GL33))
         return false;
+#endif
     if (!renderer->vt->init(&renderer->impl, window, req)) {
         LOG_RENDERER_ERROR("[RENDERER] %s backend failed to initialise", renderer->vt->name);
         renderer->impl = NULL;

@@ -55,6 +55,11 @@ above. It also needs no determinism work and no disc images, so it can exist tod
 4. Packed-BCD validation shared by `Setloc` and `GetTD`.
 5. `cdrom_get_stat_byte()` for each drive state, disc present and absent.
 
+**Status 2026-12-14:** targets 1, 2 and 3 are covered (`cpu_exec_test`, `gte_test`), and the layer
+now also has `timers_test`, `bus_test`, `sio_test` and `gpu_test`, each written from psx-spx with a
+citation per assertion. Writing them found eleven defects (CHANGELOG, 2026-12-14). Targets 4 and 5
+are in `cdrom_test`.
+
 **Cost:** the harness is a few hours. The Makefile already has `TEST_SRCS`, `TEST_BIN` and a `test`
 target wired; it needs source files, not build work.
 

@@ -121,3 +121,15 @@ zs1_theme.txt
 ZoniStation_One.exe
 SDL3.dll
 build.log
+
+# Android build (android/, docs/ANDROID.md). The SDL3 source tree is a local
+# clone, like the reference emulators; the build products are regenerated.
+# *.txt above would also drop the native build's CMakeLists.txt.
+!android/app/jni/CMakeLists.txt
+third_party/SDL/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+*.apk

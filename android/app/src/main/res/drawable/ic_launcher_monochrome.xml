@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon (Android 13+): the same emblem in one colour; the launcher tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#00000000" android:strokeColor="#000000" android:strokeWidth="3"
+        android:pathData="M54,25a29,29 0,1 1,0 58a29,29 0,1 1,0 -58z" />
+    <path android:fillColor="#00000000" android:strokeColor="#000000" android:strokeWidth="3.2"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M54,32L61.5,45L46.5,45zM33,48.5h12v12h-12zM77.5,54.5a6.5,6.5 0,1 1,-13 0a6.5,6.5 0,1 1,13 0zM47.5,64L60.5,77M60.5,64L47.5,77" />
+</vector>

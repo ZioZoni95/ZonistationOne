@@ -7,6 +7,248 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-14: on-screen analog sticks, the Analog key, and the launcher icon
+
+Asked after the phone test: the touch controls had no digital/analog switch and no analog sticks.
+
+- **Analog key** (`TP_ACTION_ANALOG`), a fourth interface key beside Menu / Pad / Debug. A tap does what
+  F12 does, `sio_cycle_pad_mode()`: digital -> analog -> stick. Its label is the mode it is in, in the
+  mode's LED colour (digital plain, analog red, stick green; `DOCS/controllersandmemorycards.md:369-372`).
+- **Two on-screen sticks and L3/R3**, laid out **only while the pad is in an analog mode**
+  (`touch_pad_set_analog_mode()`, fed each frame from `sio_get_pad_mode()`), so digital mode looks as before
+  plus the new key. A finger that lands on a stick keeps it until it lifts; the ring is full travel, a 10 %
+  dead centre reads 0 and the rest is rescaled so the output still reaches full, y positive downwards as the SDL
+  axis the SIO already takes. Landscape: the sticks sit between the D-pad and the diamond, Select/Start/L3/R3 in
+  a row under the keys; upright: a row of sticks above the D-pad and the diamond. The other controls shrink
+  where the sticks would not fit (never below the sticks' 0.24 of the short side). The values reach the SIO
+  through `android_host_filter_analog()` (stub elsewhere), laid over the physical pad's: a held stick
+  overrides, the other keeps what a controller says. If the mode goes back to digital under a finger, that finger
+  presses nothing.
+- `TouchControl` gained `stick`, `TOUCH_PAD_MAX_CONTROLS` is 20.
+- **Launcher icon**: the start screen's emblem (a ring, the four pad symbols in the pad's colours) as an adaptive
+  icon in vectors - navy gradient background, foreground, **monochrome** layer for themed icons - plus
+  `ic_launcher_round`; `android:roundIcon` set. The old disc placeholder and `colors.xml` are gone.
+- Checked: `tests/touch_pad_test.c` 650 checks (was 354; `test_analog`, and the layout checks now run in digital
+  and analog on all ten screen shapes x three sizes x three safe areas: 15 / 19 controls, inside the safe area,
+  nothing reachable together except face neighbours, >= 48 dp); `make test` 18 of 18; the desktop build has no new
+  warning; the APK builds; the touch interface photographed in the desktop touch simulation with scripted fingers
+  (both sticks deflected, Cross held; digital and analog), and the icon rendered from its SVG twin.
+  **Not checked**: on the phone itself; the icon as drawn by a launcher; stick feel in a game (dead centre, size).
+
+### 2026-12-14: the controller window and the debug panels on a phone, and a Touch tab
+
+Reported on the phone: the debug windows could not be closed and opened, and the mapping covered only
+the keyboard and the controller.
+
+- **The Controller window** had a minimum size of 1040 x 560 at the display scale, wider than the
+  screen, so its title bar (and its close button) was off the edge. On touch it is now the safe area,
+  fixed, with a Close button of its own. The drawn pad is smaller and its note wraps, so the tabs keep
+  their width.
+- **Closing panels.** The workspace's panels and the log windows had a close button that the mode (or
+  the strip) opens again only on the next frame, or not at all. On touch they have none: the mode picks
+  the panels, and the log dock opens and closes whole from its strip. The desktop is unchanged.
+- **A Touch tab** next to Bindings, Pad mode and Device (touch builds only): size, opacity, vibration,
+  hide-on-controller, show the pad, and a new **Swap Cross / Circle for the touch pad**
+  (`swap_cross_circle` in `zs1_touch.txt`; the keyboard keeps its own flag). The drawn pad now also
+  lights for a finger, since the touch pad is merged into the word it shows.
+
+`touch_pad_test` 354 checks (a new swap test). Looked at in the scratch touch build at 2000x891: the
+window fits, Close and the four tabs are visible. Not checked: on the phone, a tap on each tab, and
+moving the on-screen controls, which this does not offer (size and opacity apply to the whole pad).
+
+### 2026-12-14: the debug workspace on a phone held sideways
+
+Reported on the phone: the workspace showed almost nothing. Three causes, all in the touch layout:
+
+- The chrome used up the screen. The machine bar was a fixed 52 px while its buttons, scaled for the
+  phone, were taller, so the mode bar overlapped and cut it; with the mode bar, the log strip and the
+  tab row, little was left for the panel. On touch the machine bar is 46 dp with one-line buttons, the
+  mode bar 48 dp and the log strip 34 dp.
+- The workspace ignored the safe area. The dock host now takes the safe rectangle (the whole work area
+  on the desktop, unchanged) and the ground is painted behind the cutout.
+- The tab shown was the last one docked, so it was the inspector or, once the first ERROR had opened
+  the log dock, a log. The first ERROR no longer opens the log dock on touch, and after a layout
+  rebuild the mode's own panel is selected (the request is repeated for four frames, because the tab
+  bar does not exist on the first).
+
+Checked on the desktop in a scratch copy forced to touch, 2000x891 at scale 2.2 with a side cutout:
+before, the bar was cut and the inspector was the shown tab; after, the bar is whole, the Pipeline view
+is the shown tab and the panel has the room. `make` adds no warning, `make test` passes 18 of 18, the
+APK rebuilds. Not checked: on the phone, and the other eight view modes' content at this size (only the
+layout around them was looked at).
+
+### 2026-12-14: touch scrolling works from anywhere on the content, not only the scrollbar
+
+Reported on the first phone run: a list scrolled only by its scrollbar. Cause: pressing on text or on
+empty space makes ImGui's "move this window" the active id, even for a window that cannot be moved,
+and `touch_drag_scroll()` (`debug_ui.cpp`) gave up on any active id that was not one of the shell's
+buttons, which left only buttons as a place to start a drag. The id of the window under the finger now
+counts as "nothing to protect". Sliders and text fields still keep their own drag.
+
+Checked on the desktop with a touch-source drag injected into a scratch copy (a start screen at
+540x1212 with the profile forced to touch): reproduced before the change (a drag from text or empty
+space never scrolled, a drag from a button did), and after it both scroll to the end of the list. `make`
+adds no warning, `make test` passes 18 of 18, and the APK rebuilds. Not checked: on the phone, and the
+fling and the cancelled button press on a real finger.
+
+### 2026-12-14: first Android build — the debug APK links
+
+`./gradlew assembleDebug` produces `app-debug.apk` (5.3 MB: `libmain.so` and `libSDL3.so` for
+arm64-v8a, the bundled fonts). The toolchain was SDK platform 35, build-tools 35.0.0, NDK 27.2.12479018
+(r27c) and CMake 3.22.1, with SDL 3.2.24 from `-Pzs1.sdl3.dir`. The first build failed on three
+defects, fixed here:
+
+- `<android/thermal.h>` in NDK r27 does not compile as C, because it names its enum and struct
+  without their tags. `android_host.c` now declares the three `AThermal_*` calls it uses itself.
+- `include/touch_pad.h` had no `extern "C"`, so `android_ui.cpp` linked against C++ names.
+- `host_info.h` is now included inside `extern "C"` in `android_ui.cpp`, as `debug_ui.cpp` does.
+
+Checked: the APK builds, with no error and no warning in the native build. The desktop `make` adds no
+new warning, and `make test` passes 18 of 18.
+
+Not checked: installing and running the APK on a phone (nothing here can run arm64), and anything at
+run time.
+
+### 2026-12-14: Android — the touch pad as phone emulators have it, and the Pixel interface
+
+**Touch pad** (`src/android/touch_pad.c`, `include/touch_pad.h`), modelled on what phone emulators
+have settled on:
+
+- A finger that lands on the D-pad keeps it while it drifts off the drawn circle; a finger that slides
+  onto it from elsewhere picks it up. The dead centre presses nothing, diagonals press two directions.
+- A touch between two neighbouring face buttons presses both; the centre of the diamond presses none.
+- The layout is computed inside the safe area (cutout, gesture bar). Every control is at least 48 dp,
+  and the size goes from 0.6x to 1.4x within the room the screen leaves.
+- The pad hides itself when a physical pad or keyboard is used. The touch that brings it back is
+  swallowed and presses nothing.
+- A new press gives a haptic tick, through a JNI call to `ZoniStationActivity.hapticTick()`.
+- Settings: size, opacity, vibration and auto-hide, on the quick menu's Controllers page. They are
+  kept in `zs1_touch.txt`, written through a temp file and `zs_rename_replace()`; the parser accepts
+  CRLF, comments and unknown keys, refuses NaN and clamps out-of-range values.
+
+`tests/touch_pad_test.c` grows from 24 to 348 checks, covering:
+
+- basic input, the finger limit and `release_all`;
+- the D-pad cases, and the four face-button pairs;
+- the interface keys, auto-hide, haptic edges, and config parsing and round-trip;
+- 48 dp targets at the Pixel 10's density;
+- scale and safe area;
+- a layout sweep (ten screen shapes x three sizes x three safe areas). Every control stays inside the
+  safe area, and a grid sample finds no point that reaches two controls except neighbouring face
+  buttons.
+
+**Pixel interface** (`src/debug_ui.cpp`, `include/android_ui.h`, `src/android/android_ui.cpp`):
+
+- One hook, `android_ui_profile()`, read each frame into `g_touch`, the safe area and the default
+  theme. The stub off Android leaves all three empty, so the desktop path is unchanged.
+- New themes on every platform: **Pixel** (Material 3 dark, the Android default) and **Pixel Light**.
+- On touch:
+  - shapes and controls: tonal surfaces with no outlines, pill buttons, 16 dp cards and 28 dp sheets;
+  - input: no hover, a tap selects and acts, and the focus ring appears only after a key or pad
+    press; any list scrolls by drag with a fling;
+  - start screen: laid out in the safe area, with a Refresh pill in place of F5, the chosen BIOS in
+    the header, and no key footer. On a phone held upright the two columns are stacked;
+  - quick menu: a sheet inside the safe area with 48 dp list rows and a pill indicator, and no keycaps
+    or F-key text. The HUD's key column and the pause badge's "F10" are hidden too;
+  - workspace: each view mode's panels become tabs of one dock.
+- The touch pad itself is drawn in the Material palette.
+
+Checked:
+
+- `make` with no new warning from project sources. The two vendored LTO warnings (Lua `lstrlib.c`,
+  ImGui's Vulkan backend) were already there at c4d6146.
+- `make test`: 18 of 18 pass.
+- With `__ANDROID__`, the three Android sources and `debug_ui.cpp` pass `-fsyntax-only -Wall -Wextra`
+  against stub NDK/JNI headers.
+- The touch interface was photographed, not just compiled. A scratch build had the profile forced to
+  touch and a Pixel-like safe area, run under Xvfb at 1212x540 and 540x1212 with `ZS1_UI_TOUR`. That
+  run covered the start screen, the quick menu pages and the workspace.
+- The desktop start screen, photographed afterwards with the real binary, is unchanged.
+
+Also checked: **today's timer, SIO and GPU fixes against the real PAL BIOS** (SCPH-7502 v4.1). Two
+binaries ran 50 s each under Xvfb on OpenGL with no disc: c4d6146 (with the fixes) and 42d7049
+(before them). They reach the same TTY milestones on the same emulated fields:
+
+- `PS-X Realtime Kernel` at f3;
+- `System ROM Version 4.1` at f128;
+- `PS-X Control PAD Driver` at f401.
+
+Both end on the BIOS main menu with its cursor, and their last dumped VRAM frames are byte-identical.
+
+Not checked: any of this on a phone, which is still unbuilt because the Android SDK licence could not
+be accepted here. Also not checked: haptics, the safe-area event path and the file of settings on a
+device, and the timer, SIO and GPU fixes on a game.
+
+### 2026-12-14: six new unit tests from psx-spx, and the defects they found
+
+`make test` goes from 12 to 18 programs. Each new test drives its subsystem through the registers,
+the way software does, and cites the `psx-spx-docs/` line behind every assertion:
+`gte_test` (123 checks: register widths, FIFOs, LZCR, every op's flags and saturation, RTPS/RTPT
+against an independent UNR-division model, MVMVA's FLAG reset and its broken FC form, cycle costs),
+`timers_test` (50: counting, sources, sync modes, target/overflow, one-shot, repeat, pulse, toggle,
+mode read/write), `bus_test` (43: segment mirrors, RAM mirroring, I/O routing, I_STAT/I_MASK),
+`sio_test` (55: digital/analog/stick pad, config mode and watchdog, memory card read/write/ID and
+their error answers), `cpu_exec_test` (57: load delay, all 16 LWL/LWR pairings, overflow traps,
+DIV by zero, branch/link rules, exceptions and the SR stack, RFE, address errors, cache isolation),
+`gpu_test` (154: GPUSTAT bit by bit, GP1(00h)..(10h), GP0(E1h)..(E6h), every command's length,
+fill/copy/upload/readback masking, wrapping and mask bit, IRQ1).
+
+The tests found eleven defects; all are fixed to the cited line:
+
+- **Timers** (`timers.c`, `timers.h`): a mode read cleared the clock-source bits 8-9 and rebuilt
+  INTF (bit 10) with the wrong polarity — it is active-low and set by the mode write
+  (`timers.md`); a target IRQ fired only with reset-at-target set; a COUNT written above the target
+  in reset-at-target mode now runs to FFFFh and wraps once before it matches (`TIMER_WRAP_FIRST`);
+  a one-shot IRQ cleared the IRQ-enable bits instead of only staying silent until the next mode
+  write; toggle mode now flips INTF on each event and requests the IRQ on the 1->0 edge; a target
+  of 0 never matches (psx-spx is silent there; this follows PCSX-Redux's `psxcounters.cc`). The `Timer` struct layout is unchanged (savestate v12 is still read).
+- **SIO** (`sio.c`): LED=Green (stick mode) now re-arranges L1, Square, Triangle, R1 and R2 as
+  documented (`controllersandmemorycards.md:487`) — before only L3/R3 were handled; a memory card
+  write to a sector out of range answers FFh, not the 4Eh of a checksum error (`:2389`).
+- **GPU** (`gpu.c`, `gpu_commands.c`): GP1(00h) now lowers the IRQ1 line as well as GPUSTAT.24 (the
+  reset includes the acknowledge, `graphicsprocessingunitgpu.md:611`; the next GP0(1Fh) made no
+  edge); GPUSTAT.25 is no longer forced to 1 for every DMA direction — in direction 3 it follows
+  bit 27 (`:880-884`); GP0(E1h) with texture depth 3 means 15 bit (`:396`) instead of keeping the
+  previous depth.
+
+**Checked:** `make test` 18 of 18; `make` with no warning from project sources (the vendored Lua
+one at link time is unchanged). **Not checked:** none of the timer, SIO or GPU fixes has been run
+against a BIOS or a game. The stick-mode button layout is what Ace Combat 2 is documented to want,
+and it changes what that game sees in stick mode: re-check its controls there. Two documented
+differences are pinned by the tests rather than changed: the I_STAT acknowledge re-arms a line that
+is still high, and GP1(00h) leaves the drawing area at full VRAM instead of 0 (`:621`). A reset-at-
+target period stays `target` cycles; PCSX-Redux uses a slightly longer one (the counter dwells at
+the target), which changes emulated timing and needs a run to decide.
+
+### 2026-12-14: Android app, first version (branch `feature/android-support`)
+
+An Android build of the same emulator, aimed first at a Pixel 10: `android/` (Gradle, manifest,
+`ZoniStationActivity`, native CMake build of `src/`) and one new module, `src/android/`, that the rest
+of the tree reaches only through stubbed calls (`docs/ANDROID.md` lists them). Vulkan only
+(`ZS1_NO_GL` removes GLEW, `renderer_gl.c` and ImGui's GL backend). In the module: the working
+directory moved to the app's external files folder (so every relative path works unchanged), the
+bundled fonts copied out of the APK, every log line to logcat (tag `ZoniStation`) from the first one,
+`ZS1_*` variables read from `zs1_env.txt`, Back as Esc, fullscreen landscape, the system file picker's
+`content://` result copied into `roms/` or `games/`, a multi-touch pad over the gameplay shell (D-pad
+with diagonals, face buttons, shoulders, Select/Start, and Menu / Pad / Debug keys), and an Android
+section at the end of the Host HW card (device, SoC, Vulkan driver, thermal status and headroom,
+battery, folder, env file, live touch state).
+
+Three generic Vulkan fixes the phone needs, desktop behaviour unchanged (there `currentTransform` is
+the identity): the swapchain uses the identity transform when offered instead of `currentTransform`;
+a `VK_SUBOPTIMAL_KHR` that only reports that rotation no longer rebuilds the swapchain every frame;
+`compositeAlpha` is the first mode the surface supports; a lost surface is recreated from the window
+and a missing swapchain skips frames instead of acquiring from a null handle.
+
+**Checked:** desktop `make` with no warning from project sources (the three left are vendored Lua and
+ImGui, same as before the change); `make test` 12 of 12, the new `touch_pad_test` 24 checks; the
+desktop Vulkan backend starts the start screen under the validation layer with no VUID (llvmpipe,
+Xvfb); `android/app/jni/bin2h.cmake` gives the same bytes as `xxd -i` on a compiled shader; the
+`ZS1_NO_GL` paths of `main.c`, `renderer.c` and `debug_ui.cpp` compile. **Not checked:** the Android
+build (no Android SDK/NDK was installed in the session that wrote it), the APK on a phone,
+performance on the Pixel 10's driver, the touch pad by hand, the file picker import, a Bluetooth
+pad, the app going to the background and back.
+
 ### 2026-12-09: `os/` — the first piece of a console-style "ZoniStation OS", and `ZS1_SESSION`
 
 Discussed, not an image: a Linux system whose only program is the emulator. `os/zsos-session` is a

@@ -36,7 +36,8 @@ one machine is a sample, not a compatibility claim.
 
 ## Build
 
-Linux and Windows are both supported. Linux first; Windows is [below](#windows).
+Linux and Windows are both supported. Linux first; Windows is [below](#windows); an Android build
+is in progress ([below](#android)).
 
 ```sh
 sudo apt install build-essential libglew-dev libgl1-mesa-dev
@@ -87,10 +88,32 @@ needed to run it. Double-click it to get the start screen, or start it from a te
 as argument, as on Linux. `ZS1_GPU` has no effect on Windows; choose the GPU in Settings > System > Display > Graphics.
 `make hwtest` is Linux-only.
 
+### Android
+
+Started 2026-12-14 on branch `feature/android-support`, aimed first at a Pixel 10: an app with the
+same emulator, Vulkan only, a touch pad over the game, the Back key as Esc, and the debug workspace
+with an Android section (device, thermal headroom, battery, touch state). **The debug APK builds; it has not
+been run on a phone yet.** It needs the Android SDK and NDK 27.2 and the SDL3 source tree:
+
+```sh
+git clone --depth 1 --branch release-3.2.24 https://github.com/libsdl-org/SDL.git third_party/SDL
+cd android && ./gradlew assembleDebug
+```
+
+BIOS and discs go into the app's folder (`Android/data/io.github.ziozoni95.zonistation/files/roms`
+and `.../games`, reachable over USB), or are picked with "Browse..." and copied there. `ZS1_*`
+variables are read from `zs1_env.txt` in the same folder; the log also goes to logcat, tag
+`ZoniStation`. The interface follows the Pixel's Material look on the phone (the **Pixel** theme,
+pill buttons, no hover, drag to scroll, kept out of the camera cutout and the gesture bar). The touch
+pad has an Analog key (digital / analog / stick, like F12) and, in the analog modes, two on-screen sticks with L3/R3; it keeps a thumb on the D-pad while it drifts, presses two face buttons from a touch between them,
+hides itself when a physical pad is used and vibrates on a press; its size, opacity, vibration and
+auto-hide are on the quick menu's Controllers page and saved in `zs1_touch.txt`. Everything else is
+in [docs/ANDROID.md](docs/ANDROID.md).
+
 ### Tests
 
 ```sh
-make test      # 11 unit test programs, no SDL, BIOS or disc needed
+make test      # 18 unit test programs, no SDL, BIOS or disc needed
 make hwtest    # 16 bare-metal checks run inside the emulator, on OpenGL and on Vulkan
 ```
 
@@ -161,7 +184,8 @@ context, and the platform limits (Vulkan on an Intel iGPU needs Wayland; OpenGL 
 check the `GL driver in use` line in `logs/System.log` before judging a rendering difference.
 
 **Settings** are on the start screen (the Settings button) and in the quick menu (**Esc → Video &
-HUD**), the same page in both, by mouse, keyboard or pad: theme, renderer and GPU, **internal
+HUD**), the same page in both, by mouse, keyboard or pad: theme (Ambient, Ambient Light, the five
+older ones, and since 2026-12-14 Pixel and Pixel Light, Material 3's dark and light), renderer and GPU, **internal
 resolution 1x to 9x (Vulkan only, a drop-down naming the screen each suits: 3x 720p, 5x 1080p, 6x 1440p, 9x 4K)**, picture 4:3 / Fill / 16:9, integer scale, sharp or smooth
 filter, dither (Auto: as the console at 1x, off above it so gradients do not turn into a block
 grid; or Console / Fine / Off), and the overlay switches. Everything is kept in `zs1_video.txt`, the renderer included, and
@@ -192,6 +216,8 @@ The ones to know first; `CLAUDE.md` lists them all with their history.
 | `ZS1_CD_XA_HOLD=1`, `ZS1_MDEC_WRAP9=1`, `ZS1_FORCE_READBACK=1`, `ZS1_DISPLAY_LATCH=1` | Restore the older behaviour of one fix, for an A/B |
 | `ZS1_VK_VALIDATE=1`, `ZS1_GFX_SWITCH_TEST=<n>` | Vulkan validation layer, flip the renderer every `n` fields |
 | `ZS1_SCALE=<1..16>` | Internal resolution for this run (Vulkan), over the saved one |
+
+On Android these are read from `zs1_env.txt` in the app's folder, one `NAME=value` per line.
 
 **Never quote a speed figure from a run with `ZS1_LOG_STDERR`, debug logging, a Lua probe or a
 breakpoint active.** The instrumentation costs more than what it measures.
@@ -318,8 +344,10 @@ src/gpu/      GP0/GP1 handling, VRAM, and the renderer (renderer.c dispatches on
 src/gte/      the 22 GTE operations
 src/cdrom/    controller, commands, disc and ECM images, XA/CDDA audio
 src/spu/      24 voices, ADSR, reverb, DMA, IRQ, time-stretch
+src/android/  the Android app's platform layer, touch pad and Android debug section
 src/main.c    host shell: SDL, GL context, audio device, threads, frame pacing
-src/debug_ui.cpp  the ImGui interface (the only C++ in the tree)
+src/debug_ui.cpp  the ImGui interface (C++ with src/android/android_ui.cpp and the Vulkan ImGui bridge)
+android/      the Android app: Gradle project, manifest, activity, native CMake build
 tests/        unit tests (make test); tests/hw/ bare-metal checks (make hwtest)
 scripts/      Lua probes
 deploy/       k3d cluster, session image, ingress

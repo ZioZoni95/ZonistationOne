@@ -864,8 +864,24 @@ static void sio_trigger_irq(const char* type) {
 // active-low, so disabling them means forcing the bits to 1.
 static uint16_t sio_pad_buttons(void) {
     uint16_t buttons = sio_internal.button_state;
-    if (sio_internal.stick_mode)
+    if (sio_internal.stick_mode) {
         buttons |= (1u << 1) | (1u << 2);  // L3, R3
+        /* LED=Green also re-arranges five buttons to the analog stick's layout:
+         * "bit9=L1 bit10=[] bit11=/\ bit12=R1 bit15=R2" (:487). The pad's own
+         * bits are L1=10, []=15, /\=12, R1=11, R2=9 (:417-432), so this is a
+         * permutation of bits 9-12 and 15; L2, Circle and Cross stay put. Before
+         * 2026-12-14 only L3/R3 were handled, so a game reading the stick
+         * layout saw L1 where it expected Square, and so on. */
+        const uint16_t pressed = (uint16_t)~buttons;   /* active-high for the move */
+        uint16_t moved = (uint16_t)(pressed & ~((1u << 9) | (1u << 10) | (1u << 11) |
+                                                (1u << 12) | (1u << 15)));
+        if (pressed & (1u << 10)) moved |= 1u << 9;    /* L1       */
+        if (pressed & (1u << 15)) moved |= 1u << 10;   /* Square   */
+        if (pressed & (1u << 12)) moved |= 1u << 11;   /* Triangle */
+        if (pressed & (1u << 11)) moved |= 1u << 12;   /* R1       */
+        if (pressed & (1u << 9))  moved |= 1u << 15;   /* R2       */
+        buttons = (uint16_t)~moved;
+    }
     return buttons;
 }
 
@@ -1313,7 +1329,11 @@ static uint8_t sio_memcard_transfer(uint8_t tx) {
                 } else if (pos == 129) { resp = 0x5C; s->mc_step++; } // ack1
                 else if (pos == 130) { resp = 0x5D; s->mc_step++; }   // ack2
                 else if (pos == 131) {                                  // end byte
-                    resp = s->mc_write_ok ? 0x47 : 0x4E;
+                    /* 47h good, 4Eh bad checksum, FFh bad sector (:2389). An
+                     * out-of-range sector used to answer 4Eh like a checksum
+                     * error. */
+                    resp = s->mc_write_ok ? 0x47
+                         : (s->mc_sector >= MEMCARD_SECTORS) ? 0xFF : 0x4E;
                     s->mc_step = 0xFF;
                     LOG_SYSTEM_DEBUG("[MC] WRITE sector=%u result=%s", s->mc_sector,
                         s->mc_write_ok ? "GOOD(0x47)" : "BAD(0x4E)");

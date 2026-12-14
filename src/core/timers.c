@@ -137,13 +137,12 @@ static void timer_update_internal_state(Timers* timers, Timer* timer, int timer_
     timer->reached_target_flag = false;
     timer->reached_ffff_flag   = false;
     timer->interrupt_requested = false;
-    // Clear Mode[10] interrupt request flag in the actual hardware register value
-    timer->mode &= ~(1 << 10);
-    /* Re-assert if counter already at target/overflow when mode is written */
+    /* Re-assert if counter already at target/overflow when mode is written.
+     * INTF (bit 10) is not touched here: it is active-low and the MODE write
+     * itself sets it (psx-spx timers.md:49). */
     if ((timer->irq_on_target && timer->counter == timer->target) ||
         (timer->irq_on_ffff   && timer->counter == 0xFFFF)) {
         timer->interrupt_requested = true;
-        timer->mode |= (1 << 10);
         interconnect_request_irq(timers->inter, timer->irq, "Timer re-assert after mode write");
     }
 
@@ -210,19 +209,19 @@ uint16_t timer_read16(Timers* timers, int timer_index, uint32_t offset) {
                  * timer tick (the rate, in CPU cycles) past the boundary; a
                  * counter read in that window already saw the wrap. */
                 timers_catch_up_one(timers, timer_index);
-                // Update read-only status bits before returning mode value
-                uint16_t mode = t->mode & ~0x1F00; // Clear status bits 12:10
+                /* Bits 0-9 read back as written and bit 10 (INTF) is the
+                 * stored, active-low request flag (timers.md:30-49). This used
+                 * to mask with ~1F00h, which also cleared the clock source
+                 * (bits 8-9), and rebuilt bit 10 as an active-high "reached
+                 * and enabled" — the inverse of the documented meaning. */
+                uint16_t mode = t->mode & 0x07FF;
                 mode |= (uint16_t)t->reached_target_flag << 11;
                 mode |= (uint16_t)t->reached_ffff_flag << 12;
-                // Bit 10 (IRQ flag) reflects internal request state combined with enable bits
-                bool irq_flag = (t->reached_target_flag && t->irq_on_target) ||
-                                (t->reached_ffff_flag && t->irq_on_ffff);
-                mode |= (uint16_t)irq_flag << 10;
-                
-                // HIGH PRIORITY FIX: PSX-SPEX mandates clearing flags after read
+
+                /* EQUF/OVFF reset after reading (timers.md:50-51). */
                 t->reached_target_flag = false;
                 t->reached_ffff_flag = false;
-                
+
                 return mode;
             }
         case TMR_REG_TARGET: // 0x8: Target Value
@@ -254,6 +253,13 @@ uint32_t timer_read32(Timers* timers, int timer_index, uint32_t offset) {
  * @param offset Register offset (0x0, 0x4, 0x8).
  * @param value The 16-bit value to write.
  */
+/* A counter at or above the target, with ZRET set, does not reset at the
+ * target: it runs to FFFFh and wraps once first (timers.md:24-26). */
+static void timer_note_wrap_first(Timer* t) {
+    t->counter_state = (t->reset_on_target && t->target != 0 && t->counter >= t->target)
+                     ? TIMER_WRAP_FIRST : TIMER_COUNT_TO_OVERFLOW;
+}
+
 /* Re-anchor cycle_start so the derived counter equals t->counter at "now". */
 static void timer_rebase(Timers* timers, int i) {
     Timer* t = &timers->timers[i];
@@ -275,12 +281,15 @@ void timer_write16(Timers* timers, int timer_index, uint32_t offset, uint16_t va
                         timer_index, value,
                         (value & 1) != 0, (value >> 8) & 3,
                         (value >> 4) & 1, (value >> 5) & 1);
-        t->mode = value;
+        /* Bits 10-12 are read-only; INTF is set by the write (timers.md:49),
+         * the counter is reset (:19-22) and a fired one-shot re-armed (:56-57). */
+        t->mode = (uint16_t)((value & 0x03FFu) | (1u << 10));
         t->counter = 0;                 /* mode write resets the counter */
         t->interrupt_requested = false;
         t->reached_target_flag = false;
         t->reached_ffff_flag = false;
-        t->mode &= ~(1 << 10);          /* clear IRQ request bit */
+        t->irq_state = 0;
+        t->counter_state = TIMER_COUNT_TO_OVERFLOW;
         timer_update_internal_state(timers, t, timer_index);
         timer_rebase(timers, timer_index);
         timers_reschedule(timers, timer_index);
@@ -289,6 +298,7 @@ void timer_write16(Timers* timers, int timer_index, uint32_t offset, uint16_t va
     switch (offset) {
         case TMR_REG_VAL:
             t->counter = value;
+            timer_note_wrap_first(t);
             timer_rebase(timers, timer_index);
             timers_reschedule(timers, timer_index);
             break;
@@ -300,6 +310,7 @@ void timer_write16(Timers* timers, int timer_index, uint32_t offset, uint16_t va
             break;
         case TMR_REG_TARGET:
             t->target = value;          /* period changed → re-arm */
+            timer_note_wrap_first(t);
             timers_reschedule(timers, timer_index);
             break;
         default:
@@ -362,130 +373,135 @@ static uint32_t timer_rate_cycles(Timers* timers, Timer* t, int i) {
     }
 }
 
-/* Tick distance from counter==0 back to the reset point. reset_on_target with
- * a non-zero target resets at target; otherwise it wraps at 0x10000. */
-static uint32_t timer_period_ticks(const Timer* t) {
-    if (t->reset_on_target && t->target != 0) return (uint32_t)t->target;
-    return 0x10000u;
+/* True while the counter resets at the target (ZRET with a non-zero target,
+ * and not running out a wrap after a COUNT written above it). Otherwise it
+ * runs to FFFFh, comparing against the target on the way. */
+static bool timer_resets_at_target(const Timer* t) {
+    return t->reset_on_target && t->target != 0 && t->counter_state != TIMER_WRAP_FIRST;
 }
 
-/* Fire the timer IRQ, honoring pulse/toggle mode, the already-pending guard,
- * and one-shot (irq_repeat==0) disable. Extracted so the event handler and the
- * on-read catch-up share ONE path (the old code had two conflicting guards). */
-static void timer_fire_irq(Timers* timers, Timer* t, int i, bool hit_target, bool hit_overflow) {
-    bool already_pending = timers->inter &&
+/* Raise `events` interrupt conditions met in order since the last catch-up
+ * (timers.md:55-64):
+ *   - one-shot (REPT=0) lets only the first one through, until the next MODE
+ *     write, and leaves the enable bits as written;
+ *   - pulse (LEVL=0): INTF drops for a few cycles and is back to 1 by the time
+ *     anything can read it, so it stays 1 and each event pulses the line;
+ *   - toggle (LEVL=1): INTF inverts per event and the line is raised only on
+ *     the 1->0 edge, so with repeat every second event interrupts.
+ * Collapsing N events into one call is exact because no guest code runs
+ * between them: only the parity of the toggles and whether any of them was a
+ * falling edge are observable, and a request with the line already latched in
+ * I_STAT changes nothing. */
+static void timer_raise(Timers* timers, Timer* t, int i, uint32_t events) {
+    if (events == 0) return;
+    if (!t->irq_repeat) {
+        if (t->irq_state) return;
+        t->irq_state = 1;
+        events = 1;
+    }
+    const bool already_pending = timers->inter &&
         (timers->inter->irq_status & (1u << t->irq)) != 0;
 
     if (t->irq_pulse) {
-        /* Toggle mode: bit10 flips; CPU IRQ only on the 0->1 transition. */
-        if (t->mode & (1 << 10)) {
-            t->mode &= ~(1 << 10);
-        } else {
-            t->mode |= (1 << 10);
-            LOG_TIMER_DEBUG("[TIMER] Timer%d IRQ toggle->1 (tgt=%d ov=%d)", i, hit_target, hit_overflow);
+        const bool intf  = (t->mode & (1u << 10)) != 0;
+        const uint32_t falls = intf ? (events + 1u) / 2u : events / 2u;
+        if (events & 1u) t->mode ^= (1u << 10);
+        if (falls) {
+            t->interrupt_requested = true;
+            LOG_TIMER_DEBUG("[TIMER] Timer%d IRQ toggle (%u events)", i, events);
             if (!already_pending) interconnect_request_irq(timers->inter, t->irq, "Timer IRQ (toggle)");
         }
     } else {
-        t->mode |= (1 << 10);
-        LOG_TIMER_DEBUG("[TIMER] Timer%d IRQ pulse (tgt=%d ov=%d)", i, hit_target, hit_overflow);
+        t->mode |= (1u << 10);
+        t->interrupt_requested = true;
+        LOG_TIMER_DEBUG("[TIMER] Timer%d IRQ pulse (%u events)", i, events);
         if (!already_pending) interconnect_request_irq(timers->inter, t->irq, "Timer IRQ (pulse)");
-    }
-
-    if (!t->irq_repeat) {  /* one-shot: disable after first fire */
-        t->irq_on_target = false;
-        t->irq_on_ffff   = false;
-        t->mode &= ~((1 << 4) | (1 << 5));
     }
 }
 
+/* How many m in (prev, elapsed] satisfy m == target (mod 10000h), prev < 10000h.
+ * A target of 0 never compares: the counter only passes 0 at the wrap, which is
+ * the FFFFh condition, and PCSX-Redux (measured on hardware) does not raise
+ * EQUF there either. The document does not settle it. */
+static uint32_t timer_target_hits(uint32_t prev, uint32_t elapsed, uint16_t target) {
+    if (target == 0) return 0;
+    const uint32_t first = (target > prev) ? target : (uint32_t)target + 0x10000u;
+    if (first > elapsed) return 0;
+    return 1u + (elapsed - first) / 0x10000u;
+}
+
 /* Catch a single timer up to the current cycle: cross any elapsed boundaries
- * (firing IRQ + rebasing cycle_start each time), then refresh the cached
- * counter value. Idempotent — re-entry after a boundary sees ticks<period and
- * does nothing, so the read path and the event path can both call it without
- * double-firing. No effect while paused (sync gate) or before inter is wired. */
+ * (sticky flags, interrupts, rebasing cycle_start), then refresh the cached
+ * counter value. Idempotent — re-entry after a boundary sees nothing new — so
+ * the read path and the event path can both call it without double-firing.
+ * No effect while paused (sync gate) or before inter is wired.
+ *
+ * Two phases (timers.md:42-44, :24-26):
+ *   - resetting at the target: period = target ticks, every crossing is a
+ *     COMP hit;
+ *   - free running: wraps at 10000h (an FFFFh hit) and compares against the
+ *     target on the way (a COMP hit without a reset). A wrap-first counter
+ *     leaves this phase at its first wrap.
+ * Any number of periods collapses into one division, as timer_raise() explains;
+ * this used to be a loop stepping one period at a time, unbounded after a long
+ * gap with a small target. */
 static void timers_catch_up_one(Timers* timers, int i) {
     Timer* t = &timers->timers[i];
     if (!timers->inter || !t->counting_enabled) return;
     uint32_t rate = timer_rate_cycles(timers, t, i);
     if (rate == 0) rate = 1;
     t->rate = rate;
+    const uint32_t now = timers->inter->cpu_cycle_counter;
 
-    const uint32_t now     = timers->inter->cpu_cycle_counter;
-    const uint32_t elapsed = (now - t->cycle_start) / rate;   /* ticks since last base */
-    uint32_t period        = timer_period_ticks(t);
-    if (period == 0) period = 1;          /* cannot happen today; a div-by-zero if it ever could */
+    for (int phase = 0; phase < 2; phase++) {
+        const uint32_t elapsed = (now - t->cycle_start) / rate;   /* ticks since last base */
 
-    if (elapsed < period) { t->counter = (uint16_t)elapsed; return; }
-
-    /* How many boundaries were crossed, in one division.
-     *
-     * This used to be a `for(;;)` that stepped one period at a time, which is
-     * O(elapsed/period) — unbounded. A timer with a small target that is read
-     * after a long gap, or re-enabled after one, walks hundreds of thousands of
-     * iterations; the event scheduler normally keeps elapsed under one period,
-     * so the cost never showed up in a profile and the hazard stayed hidden.
-     * Every effect of those iterations collapses, because no guest code runs
-     * between them:
-     *   - the reached_* flags are sticky, so setting them once is the same;
-     *   - a pulse IRQ sets mode bit 10 and is then suppressed by the
-     *     already-pending guard in timer_fire_irq, so one request is the same;
-     *   - a toggle IRQ flips bit 10 per crossing, so only the parity survives,
-     *     and only the first 0->1 among them can reach the interrupt controller;
-     *   - one-shot (irq_repeat == 0) disarms itself on the first fire, so later
-     *     crossings do nothing at all.
-     * The rebase is then one multiply. */
-    const uint32_t crossings = elapsed / period;
-
-    const bool hit_target   = (t->reset_on_target && t->target != 0);
-    const bool hit_overflow = !hit_target;
-    if (hit_target)   t->reached_target_flag = true;
-    if (hit_overflow) t->reached_ffff_flag   = true;
-
-    if ((hit_target && t->irq_on_target) || (hit_overflow && t->irq_on_ffff)) {
-        /* First crossing goes through the unchanged path, so pulse/toggle
-         * handling, the already-pending guard, the log line and the one-shot
-         * disarm all behave exactly as they did. */
-        timer_fire_irq(timers, t, i, hit_target, hit_overflow);
-
-        /* Crossings 2..N. One-shot has disarmed itself above, so re-testing the
-         * arm bits is what decides whether there are any. */
-        const bool still_armed = (hit_target && t->irq_on_target) ||
-                                 (hit_overflow && t->irq_on_ffff);
-        const uint32_t rest = crossings - 1u;
-        if (still_armed && rest) {
-            if (t->irq_pulse) {
-                /* Toggle mode: bit 10 flips once per crossing. Only the parity
-                 * of the remainder is observable, plus whether any of those
-                 * flips was a 0->1 — the transition that can raise the line. */
-                const bool bit_set = (t->mode & (1u << 10)) != 0;
-                const bool rises   = bit_set ? (rest >= 2u) : (rest >= 1u);
-                if (rest & 1u) t->mode ^= (1u << 10);
-                if (rises && timers->inter &&
-                    (timers->inter->irq_status & (1u << t->irq)) == 0) {
-                    interconnect_request_irq(timers->inter, t->irq, "Timer IRQ (toggle)");
-                }
-            } else {
-                t->mode |= (1u << 10);   /* pulse mode: idempotent */
-            }
+        if (timer_resets_at_target(t)) {
+            const uint32_t period = t->target;
+            if (elapsed < period) { t->counter = (uint16_t)elapsed; return; }
+            const uint32_t crossings = elapsed / period;
+            t->reached_target_flag = true;
+            if (t->irq_on_target) timer_raise(timers, t, i, crossings);
+            t->cycle_start += crossings * period * rate;
+            t->counter = (uint16_t)(elapsed - crossings * period);
+            return;
         }
-    }
 
-    /* Rebase to the last boundary crossed. crossings*period <= elapsed and
-     * elapsed*rate <= now - cycle_start, so this cannot overflow. */
-    t->cycle_start += crossings * period * rate;
-    t->counter = (uint16_t)(elapsed - crossings * period);
+        const bool wrap_first = (t->counter_state == TIMER_WRAP_FIRST);
+        const uint32_t upto   = (wrap_first && elapsed >= 0x10000u) ? 0x10000u : elapsed;
+        const uint32_t wraps  = upto >> 16;
+        const uint32_t hits   = timer_target_hits(t->counter, upto, t->target);
+
+        if (hits)  t->reached_target_flag = true;
+        if (wraps) t->reached_ffff_flag   = true;
+        timer_raise(timers, t, i, (t->irq_on_target ? hits : 0u) + (t->irq_on_ffff ? wraps : 0u));
+
+        t->cycle_start += wraps * 0x10000u * rate;
+        t->counter = (uint16_t)(upto - wraps * 0x10000u);
+        if (!(wrap_first && wraps)) return;
+        t->counter_state = TIMER_COUNT_TO_OVERFLOW;   /* the wrap is done: the target applies */
+    }
 }
 
-/* Arm EVQ_TIMER{i} to fire at this timer's next target/overflow. Skipped while
- * the timer is gated off (no event ⇒ it simply won't fire until re-enabled). */
+/* Arm EVQ_TIMER{i} at this timer's next boundary: the target reset, or the
+ * wrap, or — free running with the COMP interrupt enabled — the target on the
+ * way. Skipped while the timer is gated off (no event ⇒ it simply won't fire
+ * until re-enabled). */
 void timers_reschedule(Timers* timers, int i) {
     Timer* t = &timers->timers[i];
     if (!timers->inter || !t->counting_enabled) return;
     uint32_t rate = timer_rate_cycles(timers, t, i);
     if (rate == 0) rate = 1;
     t->rate = rate;
-    uint32_t period    = timer_period_ticks(t);
-    uint32_t remaining = (t->counter < period) ? (period - t->counter) : 1;
+    uint32_t remaining;
+    if (timer_resets_at_target(t)) {
+        remaining = (t->counter < t->target) ? (uint32_t)(t->target - t->counter) : 1u;
+    } else {
+        remaining = 0x10000u - t->counter;
+        if (t->irq_on_target && t->target > t->counter &&
+            (uint32_t)(t->target - t->counter) < remaining)
+            remaining = (uint32_t)(t->target - t->counter);
+    }
     eventq_schedule(timers->inter, EVQ_TIMER0 + i, remaining * rate);
 }
 
