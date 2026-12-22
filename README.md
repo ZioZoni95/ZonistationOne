@@ -91,9 +91,9 @@ as argument, as on Linux. `ZS1_GPU` has no effect on Windows; choose the GPU in 
 ### Android
 
 Started 2026-12-14 on branch `feature/android-support`, aimed first at a Pixel 10: an app with the
-same emulator, Vulkan only, a touch pad over the game, the Back key as Esc, and the debug workspace
-with an Android section (device, thermal headroom, battery, touch state). **The debug APK builds; it has not
-been run on a phone yet.** It needs the Android SDK and NDK 27.2 and the SDL3 source tree:
+same emulator, Vulkan only, a touch pad over the game, the Back key as Esc, and a debug
+interface of its own (a Home of cards, one panel per screen) with an Android section (device, thermal headroom,
+battery, touch state). **Debug APKs have been run by hand on a Pixel 10**; there is no release build yet. It needs the Android SDK and NDK 27.2 and the SDL3 source tree:
 
 ```sh
 git clone --depth 1 --branch release-3.2.24 https://github.com/libsdl-org/SDL.git third_party/SDL

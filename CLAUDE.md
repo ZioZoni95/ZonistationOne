@@ -9,7 +9,7 @@ swapped while a game runs. Early development. Runs on Linux and, since 2026-11-2
 "Windows support" below; on Windows the binary is `ZoniStation_One.exe` and the one-test command is
 `make tests/bin/vram_test.exe`). An Android app is in progress since 2026-12-14 (branch
 `feature/android-support`, "Android support" below, `docs/ANDROID.md`): the debug APK builds
-(NDK r27c); not yet run on a phone.
+(NDK r27c) and has been run by hand on a Pixel 10.
 
 ```bash
 make                    # build
@@ -211,6 +211,7 @@ keep it from leaking into the desktop builds:
   stub in `include/android_ui.h` return `touch = true` and a safe area, give `SDL_CreateWindow` a
   phone-shaped size, build, and run under Xvfb with `ZS1_UI_SCALE` and `ZS1_UI_TOUR` (OpenGL). Never
   commit that copy's changes.
+- The debug workspace on a phone (`g_touch`) is a separate system, `draw_touch_debug()`: a Home of cards and one panel per screen (`g_td_page`, `g_td_sub`), the panels placed full-size by `ws_begin()` through `g_td_forced`. The docked workspace (`rebuild_layout`, mode bar, log strip) runs only off the phone. The pad's left stick replaces the D-pad in the analog modes.
 - Haptics is a JNI call to the static `ZoniStationActivity.hapticTick()` (`performHapticFeedback`
   on the UI thread); the safe area is read with `SDL_GetWindowSafeArea()` on the window events, and
   `touch_pad_set_safe_area()` relays it to the pad layout.

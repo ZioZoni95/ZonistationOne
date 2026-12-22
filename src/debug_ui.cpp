@@ -398,9 +398,28 @@ static void micro_label(const char* text) {
  * is a card and has no tab: NoTabBar also takes away the small dock-menu triangle
  * that AutoHideTabBar leaves in the corner. The log windows do not use this; they
  * share a node and keep their tabs. */
+static ImGuiID     g_touch_btn_id = 0;        /* a button a drag may start on and turn into a scroll */
 static const char* g_touch_focus = nullptr;   /* the panel whose tab a phone layout rebuild selects */
 static int         g_touch_focus_n = 0;       /* for this many frames: the tab bar does not exist on the first */
+/* The phone's debug screens (draw_touch_debug) show one panel at a time in a fixed
+ * rectangle: every panel window is placed there, undocked, with no title bar. */
+static bool   g_td_forced = false;
+static ImVec2 g_td_pos, g_td_size;
+static void td_place_next_window(void) {
+    ImGui::SetNextWindowPos(g_td_pos);
+    ImGui::SetNextWindowSize(g_td_size);
+}
+static const ImGuiWindowFlags k_td_flags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar |
+    ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
 static bool ws_begin(const char* name, bool* open = nullptr, ImGuiWindowFlags flags = 0) {
+    if (g_td_forced) {
+        td_place_next_window();
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 20.0f * g_ui_scale);
+        const bool vis = ImGui::Begin(name, nullptr, flags | k_td_flags);
+        ImGui::PopStyleVar();
+        return vis;
+    }
     if (g_touch && g_touch_focus && g_touch_focus_n > 0 && !strcmp(g_touch_focus, name)) {
         ImGui::SetNextWindowFocus();
         g_touch_focus_n--;
@@ -967,7 +986,13 @@ static void draw_component_log_window(LogComponent& comp) {
 
     ImGui::SetNextWindowSize(ImVec2(500, 300), ImGuiCond_FirstUseEver);
     /* On touch the log dock opens and closes whole, from the strip: no per-tab close. */
-    if (!ImGui::Begin(comp.name, g_touch ? nullptr : &comp.is_open)) { ImGui::End(); return; }
+    if (g_td_forced) {
+        td_place_next_window();
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 20.0f * g_ui_scale);
+        const bool vis = ImGui::Begin(comp.name, nullptr, k_td_flags);
+        ImGui::PopStyleVar();
+        if (!vis) { ImGui::End(); return; }
+    } else if (!ImGui::Begin(comp.name, g_touch ? nullptr : &comp.is_open)) { ImGui::End(); return; }
 
     if (ImGui::Button("Clear")) {
         std::lock_guard<std::mutex> lock(g_log_mutex);
@@ -2388,6 +2413,7 @@ static void draw_mode_bar(void) {
     }
     ImGui::EndChild();
 }
+
 
 // ---------------------------------------------------------------------------
 // Stage helpers: a card shell and the pipeline / frame / audio views
@@ -4564,7 +4590,6 @@ static bool gp_show_focus(void) { return !g_touch || g_nav_seen; }
 
 /* The shell's own button a finger went down on (gp_btn, the menu's rows): a
  * drag that starts there scrolls instead of pressing it. */
-static ImGuiID g_touch_btn_id = 0;
 
 /* Drag to scroll, with a fling, as an Android list does. ImGui scrolls with a
  * wheel or a scrollbar; on a touch screen the content itself is dragged. A drag
@@ -6873,6 +6898,285 @@ static void ui_tour_tick(void) {
     waiting = true;
 }
 
+// ---------------------------------------------------------------------------
+// The phone's debug interface (Android; g_touch only)
+//
+// Not the docked workspace shrunk down: a Home of cards, and one panel at a
+// time on its own screen under an app bar with a back arrow, the way an Android
+// settings app is built. No docking, no tab bar, no rail. The panels are the
+// workspace's own windows, each placed full-size in td_page_rect.
+// ---------------------------------------------------------------------------
+struct TdPage { const char* title; const char* blurb; int mode; int nsub; const char* subs[3]; };
+enum { TD_HOME = -1, TD_LOGS = MODE_COUNT, TD_CONTROLS = MODE_COUNT + 1, TD_PAGE_COUNT = MODE_COUNT + 2 };
+static const TdPage g_td_pages[TD_PAGE_COUNT] = {
+    { "Pipeline", "CD, MDEC, DMA, GPU, screen",   MODE_PIPELINE, 2, { "Pipeline", "Inspector" } },
+    { "Picture",  "The emulated screen",     MODE_DISPLAY,  0, {} },
+    { "Frame",    "Events inside a frame",           MODE_FRAME,    0, {} },
+    { "Code",     "Disassembly, registers",     MODE_CODE,     3, { "Code", "Registers", "Breaks" } },
+    { "Memory",   "RAM and the CPU registers",               MODE_MEMORY,   2, { "Memory", "Registers" } },
+    { "Audio",    "SPU voices and level meters",             MODE_AUDIO,    2, { "SPU", "Meters" } },
+    { "VRAM",     "The 1024 x 512 video memory",             MODE_VRAM,     0, {} },
+    { "This phone", "GPU, heat, battery",    MODE_HOST,     2, { "Device", "Inspector" } },
+    { "Script",   "The Lua console",                         MODE_SCRIPT,   0, {} },
+    { "Logs",     "",                                         MODE_PIPELINE, 0, {} },
+    { "Controller", "Pad, mapping, touch pad", MODE_PIPELINE, 0, {} },
+};
+static int g_td_page = TD_HOME;
+static int g_td_sub  = 0;
+static int g_td_log  = 0;
+
+/* A button drawn by hand: Material's pill, filled when `tonal` is set. */
+static bool td_pill(ImDrawList* dl, ImVec2 a, ImVec2 b, const char* label, bool tonal, ImVec4 accent, int id) {
+    ImGui::SetCursorScreenPos(a);
+    ImGui::PushID(id);
+    const bool clicked = ImGui::InvisibleButton("##tdp", ImVec2(b.x - a.x, b.y - a.y));
+    if (ImGui::IsItemActivated()) g_touch_btn_id = ImGui::GetItemID();
+    const bool down = ImGui::IsItemActive();
+    ImGui::PopID();
+    const float r = (b.y - a.y) * 0.5f;
+    const ImVec4 fill = tonal ? zs_mix(ZS_PANEL, accent, 0.30f) : ZS_PANEL2;
+    dl->AddRectFilled(a, b, ImGui::GetColorU32(down ? zs_mix(fill, ZS_TEXT, 0.12f) : fill), r);
+    if (!tonal) dl->AddRect(a, b, ImGui::GetColorU32(ZS_LINE), r);
+    ImFont* ui = g_font_ui ? g_font_ui : ImGui::GetFont();
+    const ImVec2 ts = ui->CalcTextSizeA(ui->LegacySize, FLT_MAX, 0.0f, label);
+    dl->AddText(ui, ui->LegacySize, ImVec2((a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f),
+                ImGui::GetColorU32(tonal ? ZS_TEXT : ZS_MUTED), label);
+    return clicked;
+}
+
+static float td_text_w(const char* t) {
+    ImFont* ui = g_font_ui ? g_font_ui : ImGui::GetFont();
+    return ui->CalcTextSizeA(ui->LegacySize, FLT_MAX, 0.0f, t).x;
+}
+
+static void draw_touch_debug(Cpu* cpu, Interconnect* inter) {
+    const float s = g_ui_scale;
+    g_td_pos = ImVec2(0, 0);
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImVec2 w0, w1;
+    safe_work_rect(&w0, &w1);
+    ImGui::GetBackgroundDrawList()->AddRectFilled(vp->WorkPos,
+        ImVec2(vp->WorkPos.x + vp->WorkSize.x, vp->WorkPos.y + vp->WorkSize.y), ImGui::GetColorU32(ZS_GROUND));
+
+    const bool home = (g_td_page == TD_HOME);
+    const TdPage* pg = home ? nullptr : &g_td_pages[g_td_page];
+    /* The panels' own state follows the page. */
+    g_mode = home ? MODE_PIPELINE : pg->mode;
+    g_show_display = true;
+    g_show_disasm = (g_mode == MODE_CODE && g_td_sub == 0);
+    g_show_registers = (g_mode == MODE_CODE || g_mode == MODE_MEMORY);
+    g_show_breakpoints = (g_mode == MODE_CODE);
+    g_show_spu = (g_mode == MODE_AUDIO);
+    g_show_vram_viewer = (g_mode == MODE_VRAM);
+    g_show_lua_console = (g_mode == MODE_SCRIPT);
+    if (g_mode != MODE_FRAME || home) frame_events_set_enabled(false);
+
+    ImGui::SetNextWindowPos(w0);
+    ImGui::SetNextWindowSize(ImVec2(w1.x - w0.x, w1.y - w0.y));
+    ImGui::SetNextWindowViewport(vp->ID);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::Begin("##TdHost", nullptr, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar |
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus |
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+    ImGui::PopStyleVar(3);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* ui = g_font_ui ? g_font_ui : ImGui::GetFont();
+    const float bar_h = 60.0f * s, mx = 14.0f * s, btn_h = 40.0f * s;
+    const bool paused = inter && inter->debugger.paused;
+
+    // ---- app bar ----------------------------------------------------------
+    dl->AddRectFilled(w0, ImVec2(w1.x, w0.y + bar_h), ImGui::GetColorU32(ZS_PANEL));
+    dl->AddLine(ImVec2(w0.x, w0.y + bar_h), ImVec2(w1.x, w0.y + bar_h), ImGui::GetColorU32(ZS_LINE), 1.0f);
+    const float cy = w0.y + bar_h * 0.5f;
+    float x = w0.x + mx;
+    if (!home) {
+        /* back arrow in a round target */
+        ImGui::SetCursorScreenPos(ImVec2(x, cy - btn_h * 0.5f));
+        if (ImGui::InvisibleButton("##tdback", ImVec2(btn_h, btn_h))) { g_td_page = TD_HOME; g_td_sub = 0; }
+        if (ImGui::IsItemActivated()) g_touch_btn_id = ImGui::GetItemID();
+        if (ImGui::IsItemActive()) dl->AddCircleFilled(ImVec2(x + btn_h * 0.5f, cy), btn_h * 0.5f, ImGui::GetColorU32(ZS_PANEL2));
+        const ImU32 ac = ImGui::GetColorU32(ZS_TEXT);
+        const ImVec2 c(x + btn_h * 0.5f, cy);
+        dl->AddLine(ImVec2(c.x + 8.0f * s, c.y), ImVec2(c.x - 8.0f * s, c.y), ac, 2.2f * s);
+        dl->AddLine(ImVec2(c.x - 8.0f * s, c.y), ImVec2(c.x - 1.0f * s, c.y - 7.0f * s), ac, 2.2f * s);
+        dl->AddLine(ImVec2(c.x - 8.0f * s, c.y), ImVec2(c.x - 1.0f * s, c.y + 7.0f * s), ac, 2.2f * s);
+        x += btn_h + 8.0f * s;
+    }
+    {
+        ImFont* h1 = g_font_h1 ? g_font_h1 : ui;
+        const char* title = home ? "Debug" : pg->title;
+        dl->AddText(h1, h1->LegacySize, ImVec2(x, cy - h1->LegacySize * 0.5f), ImGui::GetColorU32(ZS_TEXT), title);
+        x += h1->CalcTextSizeA(h1->LegacySize, FLT_MAX, 0.0f, title).x + 18.0f * s;
+    }
+    /* right side: Gameplay, Pause/Resume, Step */
+    float rx = w1.x - mx;
+    const float pad = 22.0f * s;
+    {
+        const char* t = "Game";
+        const float bw = td_text_w(t) + pad * 2.0f;
+        rx -= bw;
+        if (td_pill(dl, ImVec2(rx, cy - btn_h * 0.5f), ImVec2(rx + bw, cy + btn_h * 0.5f), t, true, ZS_PS_BLUE, 1)) {
+            g_shell = SHELL_GAMEPLAY;
+            gp_note_input();
+        }
+        rx -= 8.0f * s;
+    }
+    if (inter) {
+        const char* t = paused ? "Resume" : "Pause";
+        const float bw = td_text_w(t) + pad * 2.0f;
+        rx -= bw;
+        if (td_pill(dl, ImVec2(rx, cy - btn_h * 0.5f), ImVec2(rx + bw, cy + btn_h * 0.5f), t, paused, ZS_WARN, 2)) {
+            if (inter->debugger.paused) { inter->debugger.paused = false; g_disasm_follow_pc = true; }
+            else inter->debugger.paused = true;
+        }
+        rx -= 8.0f * s;
+        if (paused) {
+            const char* st = "Step";
+            const float sw = td_text_w(st) + pad * 2.0f;
+            rx -= sw;
+            if (td_pill(dl, ImVec2(rx, cy - btn_h * 0.5f), ImVec2(rx + sw, cy + btn_h * 0.5f), st, false, ZS_TEXT, 3))
+                g_step_pending = true;
+            rx -= 8.0f * s;
+        }
+    }
+    /* sub-panel chips between the title and the buttons */
+    if (!home && g_td_page < MODE_COUNT && pg->nsub > 1) {
+        for (int i = 0; i < pg->nsub; i++) {
+            const float bw = td_text_w(pg->subs[i]) + pad * 1.4f;
+            if (x + bw > rx - 8.0f * s) break;
+            if (td_pill(dl, ImVec2(x, cy - btn_h * 0.5f), ImVec2(x + bw, cy + btn_h * 0.5f), pg->subs[i],
+                        g_td_sub == i, g_modes[pg->mode].symbol_col, 10 + i)) g_td_sub = i;
+            x += bw + 6.0f * s;
+        }
+    }
+    if (!home && g_td_page == TD_LOGS && !g_log_components.empty()) {
+        ImGui::SetCursorScreenPos(ImVec2(x, cy - btn_h * 0.5f));
+        ImGui::SetNextItemWidth(std::max(120.0f * s, rx - x - 12.0f * s));
+        if (g_td_log >= (int)g_log_components.size()) g_td_log = 0;
+        if (ImGui::BeginCombo("##tdlog", g_log_components[g_td_log].name)) {
+            for (int i = 0; i < (int)g_log_components.size(); i++)
+                if (ImGui::Selectable(g_log_components[i].name, i == g_td_log)) g_td_log = i;
+            ImGui::EndCombo();
+        }
+    }
+
+    // ---- body -------------------------------------------------------------
+    const ImVec2 b0(w0.x + mx, w0.y + bar_h + 10.0f * s), b1(w1.x - mx, w1.y - 10.0f * s);
+    if (home) {
+        ImGui::SetCursorScreenPos(b0);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+        ImGui::BeginChild("##TdHome", ImVec2(b1.x - b0.x, b1.y - b0.y), false, ImGuiWindowFlags_NoScrollbar);
+        ImGui::PopStyleColor();
+        ImDrawList* cdl = ImGui::GetWindowDrawList();
+        const float gap = 10.0f * s, cw_min = 200.0f * s;
+        const float avail = b1.x - b0.x;
+        int cols = (int)((avail + gap) / (cw_min + gap)); if (cols < 1) cols = 1;
+        const float cw = (avail - gap * (cols - 1)) / cols, ch = 68.0f * s;
+        uint32_t errs, warns;
+        { std::lock_guard<std::mutex> lock(g_log_mutex); errs = g_log_errors; warns = g_log_warns; }
+        const ImVec2 o = ImGui::GetCursorScreenPos();
+        int idx = 0;
+        for (int i = 0; i < TD_PAGE_COUNT; i++, idx++) {
+            const ImVec2 a(o.x + (idx % cols) * (cw + gap), o.y + (idx / cols) * (ch + gap));
+            const ImVec2 b(a.x + cw, a.y + ch);
+            ImGui::SetCursorScreenPos(a);
+            ImGui::PushID(i);
+            const bool tap = ImGui::InvisibleButton("##card", ImVec2(cw, ch));
+            if (ImGui::IsItemActivated()) g_touch_btn_id = ImGui::GetItemID();
+            const bool down = ImGui::IsItemActive();
+            ImGui::PopID();
+            if (tap) {
+                if (i == TD_CONTROLS) g_show_controller_mapping = true;
+                else { g_td_page = i; g_td_sub = 0; }
+            }
+            ImVec4 col = i < MODE_COUNT ? g_modes[i].symbol_col : (i == TD_LOGS ? (errs ? ZS_CRIT : warns ? ZS_WARN : ZS_PS_BLUE) : ZS_PS_GREEN);
+            cdl->AddRectFilled(a, b, ImGui::GetColorU32(down ? zs_mix(ZS_PANEL, col, 0.14f) : ZS_PANEL), 18.0f * s);
+            cdl->AddRect(a, b, ImGui::GetColorU32(ZS_LINE), 18.0f * s);
+            const ImVec2 ic(a.x + 14.0f * s + 19.0f * s, a.y + ch * 0.5f);
+            cdl->AddCircleFilled(ic, 19.0f * s, ImGui::GetColorU32(zs_mix(ZS_PANEL, col, 0.22f)));
+            if (i < MODE_COUNT) draw_mode_icon(cdl, i, ic, 8.0f * s, ImGui::GetColorU32(col), 1.8f);
+            else if (i == TD_LOGS) { for (int k = 0; k < 3; k++) cdl->AddLine(ImVec2(ic.x - 8.0f * s, ic.y + (k - 1) * 6.0f * s), ImVec2(ic.x + (k == 2 ? 3.0f : 8.0f) * s, ic.y + (k - 1) * 6.0f * s), ImGui::GetColorU32(col), 1.8f * s); }
+            else { cdl->AddCircle(ic, 7.0f * s, ImGui::GetColorU32(col), 0, 1.8f * s); cdl->AddCircleFilled(ImVec2(ic.x + 2.0f * s, ic.y - 2.0f * s), 2.0f * s, ImGui::GetColorU32(col)); }
+            const float tx = a.x + 14.0f * s + 38.0f * s + 12.0f * s;
+            cdl->AddText(ui, ui->LegacySize * 1.12f, ImVec2(tx, a.y + ch * 0.5f - ui->LegacySize * 1.15f),
+                         ImGui::GetColorU32(ZS_TEXT), g_td_pages[i].title);
+            char sub[96];
+            if (i == TD_LOGS) snprintf(sub, sizeof(sub), "%u error%s, %u warning%s", errs, errs == 1 ? "" : "s", warns, warns == 1 ? "" : "s");
+            else snprintf(sub, sizeof(sub), "%s", g_td_pages[i].blurb);
+            ImFont* sm = g_font_ui ? g_font_ui : ImGui::GetFont();
+            cdl->PushClipRect(ImVec2(tx, a.y), ImVec2(b.x - 8.0f * s, b.y), true);
+            cdl->AddText(sm, sm->LegacySize * 0.72f, ImVec2(tx, a.y + ch * 0.5f + 3.0f * s),
+                         ImGui::GetColorU32((i == TD_LOGS && errs) ? ZS_CRIT : ZS_MUTED), sub);
+            cdl->PopClipRect();
+        }
+        const int rows = (TD_PAGE_COUNT + cols - 1) / cols;
+        ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + rows * (ch + gap)));
+        ImGui::Dummy(ImVec2(1, 1));
+        ImGui::EndChild();
+    } else {
+        g_td_pos = b0;
+        g_td_size = ImVec2(b1.x - b0.x, b1.y - b0.y);
+        g_td_forced = true;
+        GfxTexHandle tex_id = 0;
+        switch (pg->mode == MODE_PIPELINE && g_td_page >= MODE_COUNT ? -1 : g_mode) {
+            case MODE_PIPELINE:
+                if (g_td_sub == 0) {
+                    ImGui::PushStyleColor(ImGuiCol_WindowBg, ZS_GROUND);
+                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+                    if (ws_begin("Pipeline", nullptr)) draw_pipeline_view(inter);
+                    ImGui::End();
+                    ImGui::PopStyleVar();
+                    ImGui::PopStyleColor();
+                } else draw_inspector_window(inter);
+                break;
+            case MODE_DISPLAY:
+                if (inter) tex_id = renderer_get_display_texture(&inter->gpu.renderer);
+                draw_ps1_display(tex_id, inter);
+                break;
+            case MODE_FRAME:
+                if (ws_begin("Frame", nullptr)) draw_frame_view(inter); else frame_events_set_enabled(false);
+                ImGui::End();
+                break;
+            case MODE_CODE:
+                if (g_td_sub == 0) draw_disasm_window(cpu, inter);
+                else if (g_td_sub == 1) draw_registers_window(cpu);
+                else if (inter) draw_breakpoints_window(inter);
+                break;
+            case MODE_MEMORY:
+                if (g_td_sub == 0) { if (ws_begin("Memory", nullptr)) draw_memory_view(inter); ImGui::End(); }
+                else draw_registers_window(cpu);
+                break;
+            case MODE_AUDIO:
+                if (g_td_sub == 0) { if (inter) draw_spu_debug_window(&inter->spu); }
+                else { if (ws_begin("Audio Meters", nullptr)) draw_audio_meters(inter); ImGui::End(); }
+                break;
+            case MODE_VRAM:
+                if (inter) draw_vram_viewer_window(&inter->gpu.renderer, inter);
+                break;
+            case MODE_HOST:
+                if (g_td_sub == 0) draw_host_hw_window(inter); else draw_inspector_window(inter);
+                break;
+            case MODE_SCRIPT:
+                draw_lua_console_window();
+                break;
+            default:
+                if (g_td_page == TD_LOGS && !g_log_components.empty()) {
+                    if (g_td_log >= (int)g_log_components.size()) g_td_log = 0;
+                    LogComponent& comp = g_log_components[g_td_log];
+                    comp.is_open = true;
+                    draw_component_log_window(comp);
+                }
+                break;
+        }
+        g_td_forced = false;
+    }
+    ImGui::End();
+    draw_controller_mapping_window();
+}
+
 extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
     Cpu* cpu = (Cpu*)cpu_ptr;
     Interconnect* inter = (Interconnect*)interconnect_ptr;
@@ -6908,6 +7212,9 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
     gp_sync_pause(inter);
     g_pad_prev = g_pad_word;   /* no stale edge when the gameplay shell returns */
 
+    if (g_touch) {
+        draw_touch_debug(cpu, inter);
+    } else {
     // Mode drives which windows are live this frame (the rail replaced the
     // scattered floating panels). The screen is up in every mode.
     g_show_display     = true;
@@ -6955,11 +7262,12 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
     /* The strip and the item spacing above and below the dockspace come out of its
      * height, or the host window overflows by a few pixels and grows a scrollbar. */
     const float dock_margin = 14.0f * g_ui_scale;
+    const float dock_h = ImGui::GetContentRegionAvail().y - log_strip_h - ImGui::GetStyle().ItemSpacing.y * 2.0f;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + dock_margin);
     ImGui::DockSpace(dockspace_id,
-                     ImVec2(ImGui::GetContentRegionAvail().x - dock_margin,
-                            ImGui::GetContentRegionAvail().y - log_strip_h - ImGui::GetStyle().ItemSpacing.y * 2.0f),
+                     ImVec2(ImGui::GetContentRegionAvail().x - dock_margin, dock_h),
                      ImGuiDockNodeFlags_AutoHideTabBar);   /* a lone panel is a card, not a tab */
+
     rebuild_layout(dockspace_id);
 
 
@@ -7025,6 +7333,7 @@ extern "C" void debug_ui_render(void* cpu_ptr, void* interconnect_ptr) {
     draw_log_strip(log_strip_h);
 
     ImGui::End(); // DockHost
+    }
 
     // Keyboard — F1..F8 pick the mode; F10 (or Pause) toggles pause; F11 steps.
     // Pause is NOT on Space: Space is the emulated pad's START button, and the
@@ -7169,6 +7478,11 @@ extern "C" bool debug_ui_escape_pressed(void) {
     if (ImGui::GetIO().WantTextInput ||
         ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
         return true;
+    if (g_touch) {   /* the phone's Back key: out of a screen, then out of the workspace */
+        if (g_td_page != TD_HOME) { g_td_page = TD_HOME; g_td_sub = 0; }
+        else g_shell = SHELL_GAMEPLAY;
+        return true;
+    }
     g_ws_quit_confirm = true;
     return true;
 }

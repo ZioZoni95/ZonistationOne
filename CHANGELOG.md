@@ -7,6 +7,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### 2026-12-14 (branch feature/refactor-debug-ui-android): the left stick on the D-pad's spot, a navigation rail for the workspace
+
+- **Touch pad:** in the analog modes the **left stick takes the D-pad's place** (same size, same reach) and the
+  D-pad is not laid out until the pad is digital again (one tap of the Analog key); the right stick sits between it
+  and the diamond (never bigger than the left one), L3/R3 stay in the Select/Start row. Upright, the right stick is a
+  row above the diamond. `tests/touch_pad_test.c` 653 checks: 18 controls in analog mode, no D-pad there, the left
+  stick on the former D-pad's spot, a finger there pushes the stick and presses no direction. Not decided yet: a
+  floating "touch the right half of the screen to turn the camera" mode, kept for a later step.
+- **A new debug interface for the phone** (`draw_touch_debug()`, only when `g_touch`; the desktop workspace is
+  untouched). Not the docked workspace made smaller: a **Home of cards** (Pipeline, Picture, Frame, Code, Memory,
+  Audio, VRAM, This phone, Script, Logs with the live error/warning count, Controller) and, one tap on, **one panel
+  per screen** under an app bar with a back arrow, the title, segmented chips for the page's sub-panels (Code:
+  Code / Registers / Breaks, and so on) and Pause / Step / Game. No docking, no tab bar, no rail, no log strip; the
+  workspace's own panel windows are reused, placed full-size by `ws_begin()`. The Back key goes out of a screen, then
+  to the game. The first navigation rail attempt (commit 11a42ea) is replaced by this. Checked in the desktop touch
+  simulation (Home, Code, This phone, Logs); not on the phone. Known: the panels keep their own inner controls and
+  tabs (disassembly, log toolbar), to be simplified next. `README.md` and `docs/ANDROID.md` describe it.
+
 ### 2026-12-14: on-screen analog sticks, the Analog key, and the launcher icon
 
 Asked after the phone test: the touch controls had no digital/analog switch and no analog sticks.

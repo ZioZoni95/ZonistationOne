@@ -22,7 +22,10 @@ module and compiles only into the app.
 - **Built** (2026-12-14): `./gradlew -Pzs1.sdl3.dir=<SDL 3.2.24> assembleDebug` gives a 5.3 MB
   arm64 debug APK with NDK r27c. NDK r27's `<android/thermal.h>` does not compile as C, so
   `android_host.c` declares the three thermal calls itself.
-- **Not checked yet**: the APK on a phone, performance, the touch pad by hand, a pad over Bluetooth, the
+- **On a phone**: earlier debug APKs were run by the maintainer on a Pixel 10, held sideways, by hand: the
+  app starts, the game and the touch pad work. The new debug interface (below) and the left stick on the
+  D-pad's spot have only been seen in the desktop touch simulation.
+- **Not checked yet**: performance figures, a pad over Bluetooth, the
   file picker import, the background/foreground cycle.
 
 ## Layout
@@ -81,7 +84,7 @@ compiled from the same SDL tree as `libSDL3.so`; the two must match.
   `.bin`, not a `.cue`: only the file picked is copied.
 - **Touch pad.** Drawn over the game: D-pad, the four face buttons, L1/L2/R1/R2, Select, Start. Across
   the top: **Menu** (the quick menu, same as Esc), **Pad** (hide or show the pad), **Debug** (the
-  debug workspace, opened on Host HW). A pad connected over Bluetooth or USB works alongside it.
+  phone's debug interface, below). A pad connected over Bluetooth or USB works alongside it.
   It behaves the way phone emulators have settled on (`tests/touch_pad_test.c` checks every point):
   - a finger that lands on the D-pad **keeps it** while it drifts off the drawn circle, so a thumb
     rolling between directions never drops out; a finger that slides onto the D-pad from elsewhere
@@ -96,6 +99,7 @@ compiled from the same SDL tree as `libSDL3.so`; the two must match.
     presses nothing;
   - a new press gives a short **vibration** (`View.performHapticFeedback`, the system's own setting
     applies).
+  - in an analog mode the **left stick sits where the D-pad was** (the D-pad returns in digital); the right stick is between it and the face buttons.
   - the **Analog** key (top row, between Menu and Pad) cycles the pad's mode as F12 does and shows it:
     Digital, Analog (red), Stick (green). In an analog mode the pad also lays out **two sticks** and
     **L3/R3**: a finger that lands on a stick keeps it, the ring is full travel, the centre is a small dead
@@ -116,13 +120,19 @@ compiled from the same SDL tree as `libSDL3.so`; the two must match.
 
 ## The Android debug section
 
-The debug workspace runs on the phone as on a desktop; the **Debug** key opens it on **Host HW**, whose
-card ends with an Android section: device and Android version, SoC, the Vulkan device and driver,
+The phone has its own debug interface (`draw_touch_debug()` in `src/debug_ui.cpp`, only on touch; the
+desktop keeps the docked workspace). The **Debug** key opens it. It has a **Home of cards** (Pipeline,
+Picture, Frame, Code, Memory, Audio, VRAM, This phone, Script, Logs with the live error and warning
+counts, Controller) and **one panel per screen**: the bar on top has a back arrow, the title, a chip per
+sub-panel (Code: Code / Registers / Breaks), Pause, Step while paused, and Game. The Back key goes from a
+screen to the Home, then to the game. The panels are the workspace's own, placed full-size, so they keep
+their inner controls.
+
+The **This phone** screen ends with an Android section: device and Android version, SoC, the Vulkan device and driver,
 **thermal status and headroom** (headroom 1.0 is where the platform starts throttling), battery, the
 app folder, which variables `zs1_env.txt` set, and the touch pad's live state (fingers down, the
 button word it adds). Throttling is the first thing to rule out before blaming a slow field on the
-emulator: the same scene runs at a different clock once the SoC is hot. The workspace's Gameplay
-button returns to the game.
+emulator: the same scene runs at a different clock once the SoC is hot.
 
 ## The Pixel interface
 
@@ -142,8 +152,7 @@ theme, and every branch below is skipped — the desktop is drawn exactly as bef
   and the discs under it.
 - **Quick menu**: a sheet of 64% of the width (520-760 dp) within the safe area, no keycaps or F-key
   text, the touch pad settings on the Controllers page.
-- **Workspace**: on touch every panel of a view mode is a tab of one dock, instead of the desktop's
-  split layout.
+- **Debug**: a Home of cards and one panel per screen instead of the desktop's docked workspace (above).
 
 ## Vulkan changes made for the phone (generic, desktop unaffected)
 
@@ -167,9 +176,8 @@ theme, and every branch below is skipped — the desktop is drawn exactly as bef
   the field rate, an OpenGL ES backend is the next decision — to be taken on measurements
   (`ZS1_FRAME_PROFILE=1`, the thermal line), not before.
 - The on-screen sticks are fixed rings (no floating stick that appears under the thumb), only exist in the analog pad modes, and their dead zone and size are not adjustable yet (size follows the pad's).
-- The debug workspace puts its panels in tabs on a phone, but its machine bar and pills ignore the
-  safe area: held sideways, the camera cutout can cover the start of the bar. The workspace is for
-  debugging, the game and its menus are not affected.
+- The debug screens reuse the desktop's panels, whose inner toolbars and tabs are not simplified for a
+  phone yet.
 - The touch pad's controls cannot be moved one by one; size and opacity apply to the whole pad.
 - The Vulkan validation layer is not packaged.
 - A `.cue` picked in the file picker is copied alone; its `.bin` is not.

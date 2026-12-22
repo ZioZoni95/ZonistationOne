@@ -71,7 +71,7 @@ static void check_shape(float w, float h, float scale, const float safe[4], cons
 
     const TouchControl* c;
     const int n = touch_pad_layout(&c);
-    const int want = analog ? 19 : 15;
+    const int want = analog ? 18 : 15;
     CHECK(n == want, "%s x%.1f%s: %d controls, want %d", name, (double)scale, analog ? " analog" : "", n, want);
 
     const float L = w * safe[0], T = h * safe[1], R = w - w * safe[2], B = h - h * safe[3];
@@ -193,11 +193,17 @@ static void test_analog(void) {
     CHECK(touch_pad_buttons() == 0, "the finger that held a stick presses nothing after the mode change");
     touch_pad_finger_up(5);
 
-    /* The D-pad is untouched by all this. */
-    touch_pad_set_analog_mode(true);
+    /* The left stick takes the D-pad's place; the D-pad is gone until digital again. */
+    touch_pad_set_analog_mode(false);
     const TouchControl* d = find_label("D-pad");
-    touch_pad_finger_down(6, d->x + 0.3f * d->w, d->y);
-    CHECK(touch_pad_buttons() == TP_RIGHT, "the D-pad still works in analog mode");
+    const float dx = d->x, dy = d->y, dw = d->w;
+    touch_pad_set_analog_mode(true);
+    CHECK(find_label("D-pad") == NULL, "analog mode has no D-pad");
+    l = find_label("L");
+    CHECK(l->x == dx && l->y == dy && l->w == dw, "the left stick sits where the D-pad was, same size");
+    touch_pad_finger_down(6, dx + 0.3f * dw, dy);
+    CHECK(touch_pad_buttons() == 0, "a finger there presses no D-pad direction");
+    CHECK(touch_pad_analog(&lx, &ly, &rx, &ry) == 1 && lx > 0, "it pushes the left stick instead (lx=%d)", lx);
     touch_pad_finger_up(6);
 
     /* The Analog key is an interface key. */
