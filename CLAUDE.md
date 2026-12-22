@@ -9,7 +9,7 @@ swapped while a game runs. Early development. Runs on Linux and, since 2026-11-2
 "Windows support" below; on Windows the binary is `ZoniStation_One.exe` and the one-test command is
 `make tests/bin/vram_test.exe`). An Android app is in progress since 2026-12-14 (branch
 `feature/android-support`, "Android support" below, `docs/ANDROID.md`): the debug APK builds
-(NDK r27c); not yet run on a phone.
+(NDK r27c) and has been run by hand on a Pixel 10.
 
 ```bash
 make                    # build

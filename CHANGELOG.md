@@ -23,7 +23,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   workspace's own panel windows are reused, placed full-size by `ws_begin()`. The Back key goes out of a screen, then
   to the game. The first navigation rail attempt (commit 11a42ea) is replaced by this. Checked in the desktop touch
   simulation (Home, Code, This phone, Logs); not on the phone. Known: the panels keep their own inner controls and
-  tabs (disassembly, log toolbar), to be simplified next.
+  tabs (disassembly, log toolbar), to be simplified next. `README.md` and `docs/ANDROID.md` describe it.
 
 ### 2026-12-14: on-screen analog sticks, the Analog key, and the launcher icon
 
